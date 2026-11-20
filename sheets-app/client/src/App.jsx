@@ -146,6 +146,7 @@ export default function App() {
 
   // Navigation Tabs: dashboard | inbox | needs-review | master-data | templates | settings | activity-logs
   const [currentTab, setCurrentTab] = useState('dashboard');
+  const [navOpen, setNavOpen] = useState(false); // drawer เมนูบนจอ < 1024px
   const [settingsSubTab, setSettingsSubTab] = useState('insurance'); // general | insurance | drive-links | users
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -675,6 +676,7 @@ export default function App() {
     return followFilter === 'ALL' || f.due === followFilter;
   });
   const followSelected = followQueue.find(f => f.id === followSelectedId) || null;
+  const hideWhenPanel = followSelected ? 'min-[1200px]:max-2xl:hidden' : '';
   // ประวัติลูกค้า = การโทร + อีเมลที่เกี่ยวกับลูกค้ารายนี้ เรียงล่าสุดก่อน
   const followHistory = followSelected
     ? [
@@ -940,7 +942,7 @@ export default function App() {
     const bodyReady = m && mailBody.id === m.id && !mailBody.loading;
     const blockedImages = bodyReady && !showImages && REMOTE_IMG.test(mailBody.html);
     return (
-      <div className="flex-1 min-h-0 flex bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="flex-1 min-h-[320px] flex bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <ul aria-label="รายการอีเมล" className={`${m ? 'hidden lg:block' : 'block'} w-full lg:w-[360px] shrink-0 lg:border-r border-slate-200 overflow-y-auto divide-y divide-slate-100`}>
           {items.length === 0 && <li className="p-8 text-center text-xs text-slate-500">{emptyText}</li>}
           {items.map(item => {
@@ -982,7 +984,7 @@ export default function App() {
             </div>
           ) : (
             <>
-              <div className="px-6 pt-4 pb-3 border-b border-slate-200 space-y-3">
+              <div className="px-4 lg:px-6 pt-4 pb-3 border-b border-slate-200 space-y-3">
                 <div className="flex items-center gap-2 flex-wrap text-xs">
                   <button onClick={() => setSelectedEmail(null)} className="lg:hidden px-3 py-1.5 border border-slate-200 rounded-lg font-semibold text-slate-700 cursor-pointer">← กลับ</button>
                   <div className="flex-1" />
@@ -1102,7 +1104,7 @@ export default function App() {
         {busyOverlay}
         <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-2 bg-white rounded-3xl shadow-[0_20px_60px_rgba(225,29,72,.12)] overflow-hidden">
           {/* Left Branding Hero */}
-          <div className="bg-rose-600 p-10 text-white flex flex-col justify-between relative overflow-hidden">
+          <div className="bg-rose-600 p-6 md:p-10 text-white flex flex-col justify-between relative overflow-hidden">
             <div className="relative z-10">
               <div className="w-14 h-14 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center mb-6 border border-white/20 shadow-inner">
                 <span className="text-3xl">✉️</span>
@@ -1135,7 +1137,7 @@ export default function App() {
           </div>
 
           {/* Right Login Action Card */}
-          <div className="p-10 flex flex-col justify-center">
+          <div className="p-6 md:p-10 flex flex-col justify-center">
             <div className="mb-6">
               <span className="text-xs font-bold uppercase tracking-wider text-rose-600 bg-rose-50 px-2.5 py-1 rounded-md">
                 Management Portal
@@ -1204,7 +1206,7 @@ export default function App() {
   // RENDER: MAIN APPLICATION (Logged In)
   // ==========================================
   return (
-    <div className="flex min-h-screen bg-rose-50 font-sans text-slate-800">
+    <div className="flex min-h-screen lg:h-dvh lg:overflow-hidden bg-rose-50 font-sans text-slate-800">
       {busyOverlay}
 
       {/* เตือนก่อน Session Timeout 5 นาที (คลิกที่ไหนก็ได้ = ใช้งานต่อ) */}
@@ -1225,22 +1227,27 @@ export default function App() {
         </div>
       )}
 
-      {/* LEFT SIDEBAR NAVIGATION */}
-      <aside className="w-72 shrink-0 sticky top-0 h-screen p-[18px] pr-0">
-        <div className="h-full overflow-y-auto bg-white rounded-[30px] px-4 py-[22px] flex flex-col gap-6">
+      {/* LEFT SIDEBAR NAVIGATION: จอ ≥1024px ติดซ้ายถาวร, จอเล็กกว่าเป็น drawer เปิดจากปุ่มเมนูบน header */}
+      {navOpen && <div aria-hidden="true" onClick={() => setNavOpen(false)} className="fixed inset-0 z-30 bg-slate-900/50 lg:hidden" />}
+      <aside
+        onKeyDown={e => e.key === 'Escape' && setNavOpen(false)}
+        className={`fixed inset-y-0 left-0 z-40 w-[272px] shrink-0 p-3 transition-transform motion-reduce:transition-none lg:sticky lg:top-0 lg:h-screen lg:pr-0 lg:translate-x-0 lg:visible ${navOpen ? 'translate-x-0' : '-translate-x-full invisible'}`}
+      >
+        <div className="h-full bg-white rounded-[26px] px-3 py-4 flex flex-col gap-4">
           {/* Brand Header */}
-          <div className="flex items-center gap-3 px-2">
-            <div className="w-[46px] h-[46px] rounded-2xl bg-rose-600 flex items-center justify-center text-white -rotate-[8deg] shadow-[0_8px_18px_rgba(225,29,72,.35)] shrink-0">
-              <Icon name="mail" size={24} />
+          <div className="flex items-center gap-3 px-2 shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-rose-600 flex items-center justify-center text-white -rotate-[8deg] shadow-[0_8px_18px_rgba(225,29,72,.35)] shrink-0">
+              <Icon name="mail" size={22} />
             </div>
-            <div className="leading-tight">
-              <div className="font-display font-bold text-[21px] text-slate-900">Auto<span className="text-rose-600">Mail</span></div>
+            <div className="leading-tight flex-1">
+              <div className="font-display font-bold text-lg text-slate-900">Auto<span className="text-rose-600">Mail</span></div>
               <div className="text-xs text-slate-500">Insurance Portal</div>
             </div>
+            <button onClick={() => setNavOpen(false)} aria-label="ปิดเมนู" className="lg:hidden w-10 h-10 rounded-full text-slate-500 hover:bg-rose-50 cursor-pointer">✕</button>
           </div>
 
-          {/* Navigation Links */}
-          <nav aria-label="เมนูหลัก" className="flex flex-col gap-1 text-sm font-medium">
+          {/* Navigation Links (เลื่อนในตัวเองเมื่อจอเตี้ย ให้ส่วนผู้ใช้/ออกจากระบบด้านล่างเห็นเสมอ) */}
+          <nav aria-label="เมนูหลัก" className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5 text-[13.5px] font-medium">
             {[
               { key: 'dashboard', label: 'หน้าแรก (Dashboard)' },
               { key: 'inbox', label: 'รายการอีเมล (Inbox)', count: emails.length },
@@ -1255,18 +1262,18 @@ export default function App() {
               return (
                 <button
                   key={n.key}
-                  onClick={() => setCurrentTab(n.key)}
+                  onClick={() => { setCurrentTab(n.key); setNavOpen(false); }}
                   aria-current={on ? 'page' : undefined}
-                  className={`w-full h-[46px] flex items-center gap-3 px-3.5 rounded-full transition-colors cursor-pointer text-left ${
+                  className={`w-full h-10 shrink-0 flex items-center gap-2.5 px-3 rounded-full transition-colors cursor-pointer text-left ${
                     on ? 'bg-rose-600 text-white font-semibold shadow-[0_8px_20px_rgba(225,29,72,.35)]' : 'text-slate-700 hover:bg-rose-50 hover:text-rose-600'
                   }`}
                 >
-                  <span className={`w-[30px] h-[30px] rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-600'}`}>
+                  <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-600'}`}>
                     <Icon name={n.key} />
                   </span>
                   <span className="flex-1 min-w-0 truncate">{n.label}</span>
                   {n.count > 0 && (
-                    <span className={`text-xs font-bold leading-[22px] px-[9px] rounded-full ${
+                    <span className={`text-xs font-bold leading-5 px-2 rounded-full ${
                       on ? 'bg-white text-rose-600' : n.hot ? 'bg-slate-900 text-white' : 'bg-rose-100 text-rose-700'
                     }`}>
                       {n.count}
@@ -1278,19 +1285,16 @@ export default function App() {
           </nav>
 
           {/* Sidebar Footer / User Profile */}
-          <div className="mt-auto flex flex-col gap-3.5">
+          <div className="shrink-0 flex flex-col gap-3">
             {followCounts.OVERDUE > 0 && (
-              <div className="relative overflow-hidden rounded-3xl bg-rose-600 text-white p-[18px] flex flex-col gap-2.5">
-                <div aria-hidden="true" className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-white/15"></div>
-                <span className="relative font-display text-[30px] font-bold leading-none">{followCounts.OVERDUE}</span>
-                <span className="relative font-semibold leading-snug">ลูกค้าเลยกำหนดนัดโทร<br />รอคุณติดตามอยู่</span>
-                <button
-                  onClick={() => setCurrentTab('follow-up')}
-                  className="relative self-start h-[38px] px-4 rounded-full bg-white text-rose-600 hover:bg-rose-50 text-[13px] font-semibold cursor-pointer"
-                >
-                  ไปที่คิวโทร →
-                </button>
-              </div>
+              <button
+                onClick={() => { setCurrentTab('follow-up'); setNavOpen(false); }}
+                className="relative overflow-hidden rounded-2xl bg-rose-600 hover:bg-rose-700 text-white p-3.5 flex items-center gap-3 text-left cursor-pointer"
+              >
+                <span aria-hidden="true" className="absolute -right-6 -top-6 w-20 h-20 rounded-full bg-white/15"></span>
+                <span className="relative font-display text-[28px] font-bold leading-none">{followCounts.OVERDUE}</span>
+                <span className="relative text-[13px] font-semibold leading-snug">ลูกค้าเลยกำหนดนัดโทร<br /><span className="font-normal underline underline-offset-2">ไปที่คิวโทร →</span></span>
+              </button>
             )}
 
             <div className="flex items-center gap-2.5 px-1.5 py-1">
@@ -1329,7 +1333,16 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
 
         {/* TOP HEADER BAR */}
-        <header className="h-16 bg-rose-50/90 backdrop-blur px-8 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <header className="h-14 shrink-0 bg-rose-50/90 backdrop-blur px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+          <button
+            data-menu-toggle
+            onClick={() => setNavOpen(true)}
+            aria-label="เปิดเมนู"
+            aria-expanded={navOpen}
+            className="lg:hidden w-10 h-10 shrink-0 rounded-full bg-white text-rose-600 flex items-center justify-center cursor-pointer"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          </button>
           <div className="relative flex-1 max-w-[520px] flex items-center">
             <Icon name="search" size={18} className="absolute left-[18px] text-rose-600" />
             <input
@@ -1338,85 +1351,83 @@ export default function App() {
               placeholder="ค้นหา Booking No., อีเมล, หัวข้อ..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-[46px] pl-12 pr-[18px] bg-white border-2 border-transparent rounded-full text-sm focus:border-rose-300 focus:outline-none"
+              className="w-full h-10 pl-12 pr-4 bg-white border-2 border-transparent rounded-full text-sm focus:border-rose-300 focus:outline-none"
             />
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             <span className="hidden md:inline text-sm font-semibold text-slate-700">{currentUser.name}</span>
-            <span className="h-[46px] px-[18px] inline-flex items-center rounded-full bg-slate-900 text-white text-[13.5px] font-semibold">
+            <span className="h-10 px-4 inline-flex items-center rounded-full bg-slate-900 text-white text-[13px] font-semibold">
               {currentUser.role}
             </span>
           </div>
         </header>
 
         {/* VIEW CONTENTS */}
-        <main className="p-8 space-y-6 flex-1">
+        <main className="p-4 lg:px-6 lg:pt-2 lg:pb-5 flex-1 min-h-0 flex flex-col">
 
           {/* ========================================================================= */}
           {/* TAB 1: DASHBOARD (หน้าแรก)                                                */}
           {/* ========================================================================= */}
           {currentTab === 'dashboard' && (
-            <div className="space-y-6">
-              <section aria-labelledby="pg-title" className="relative overflow-hidden rounded-3xl bg-rose-600 text-white px-8 py-7">
-                <div aria-hidden="true" className="absolute -right-[60px] -top-[90px] w-[280px] h-[280px] rounded-full bg-white/10"></div>
-                <div aria-hidden="true" className="absolute right-[220px] top-[34px] w-16 h-16 rounded-full border-[10px] border-white/15"></div>
-                <div className="relative">
-                  <span className="inline-flex items-center h-7 px-3 rounded-full bg-white/20 text-[12.5px] font-semibold">ภาพรวม</span>
-                  <h2 id="pg-title" className="font-display mt-3 text-[38px] font-bold leading-tight">ภาพรวมระบบ (Dashboard)</h2>
-                  <p className="mt-1.5 text-[15px]">สรุปสถานะการรับและส่งต่ออีเมลประกันภัยอัตโนมัติ</p>
+            <div className="flex flex-col gap-4 lg:flex-1 lg:min-h-0">
+              <section aria-labelledby="pg-title" className="relative overflow-hidden shrink-0 rounded-2xl bg-rose-600 text-white px-5 py-3.5 lg:px-6">
+                <div aria-hidden="true" className="absolute -right-10 -top-16 w-44 h-44 rounded-full bg-white/10"></div>
+                <div className="relative flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <h2 id="pg-title" className="font-display text-xl lg:text-2xl font-bold leading-tight">ภาพรวมระบบ (Dashboard)</h2>
+                  <p className="text-sm text-rose-50">สรุปสถานะการรับและส่งต่ออีเมลประกันภัยอัตโนมัติ</p>
                 </div>
               </section>
 
               {/* 4 Metric Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
+                <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-medium text-slate-500">อีเมลทั้งหมด</div>
-                    <div className="font-display text-[28px] font-bold leading-tight text-slate-800 mt-1">{dashboardData.metrics.total}</div>
+                    <div className="font-display text-2xl font-bold leading-tight text-slate-800 mt-1">{dashboardData.metrics.total}</div>
                   </div>
-                  <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-xl">
+                  <div className="hidden sm:flex w-10 h-10 shrink-0 rounded-xl bg-rose-50 text-rose-600 items-center justify-center text-xl">
                     <Icon name="mail" size={22} />
                   </div>
                 </div>
 
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+                <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-medium text-slate-500">ส่งต่อบริษัทประกันแล้ว</div>
-                    <div className="font-display text-[28px] font-bold leading-tight text-emerald-600 mt-1">{dashboardData.metrics.forwarded}</div>
-                    <div className="text-[11px] text-slate-400 mt-1">{pct(dashboardData.metrics.forwarded)} ของทั้งหมด</div>
+                    <div className="font-display text-2xl font-bold leading-tight text-emerald-600 mt-1">{dashboardData.metrics.forwarded}</div>
+                    <div className="text-[11px] text-slate-400">{pct(dashboardData.metrics.forwarded)} ของทั้งหมด</div>
                   </div>
-                  <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl">
+                  <div className="hidden sm:flex w-10 h-10 shrink-0 rounded-xl bg-emerald-50 text-emerald-600 items-center justify-center text-xl">
                     <Icon name="check" size={22} />
                   </div>
                 </div>
 
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+                <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-medium text-slate-500">Needs Review</div>
-                    <div className="font-display text-[28px] font-bold leading-tight text-amber-500 mt-1">{needsReviewEmails.length}</div>
-                    <div className="text-[11px] text-amber-600 font-medium mt-1">ไม่อยู่ใน Master Data</div>
+                    <div className="font-display text-2xl font-bold leading-tight text-amber-500 mt-1">{needsReviewEmails.length}</div>
+                    <div className="text-[11px] text-amber-600 font-medium">ไม่อยู่ใน Master Data</div>
                   </div>
-                  <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl">
+                  <div className="hidden sm:flex w-10 h-10 shrink-0 rounded-xl bg-amber-50 text-amber-600 items-center justify-center text-xl">
                     <Icon name="needs-review" size={22} />
                   </div>
                 </div>
 
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+                <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-medium text-slate-500">รอดำเนินการ</div>
-                    <div className="font-display text-[28px] font-bold leading-tight text-rose-600 mt-1">{dashboardData.metrics.pending}</div>
-                    <div className="text-[11px] text-slate-400 mt-1">{pct(dashboardData.metrics.pending)} ของทั้งหมด</div>
+                    <div className="font-display text-2xl font-bold leading-tight text-rose-600 mt-1">{dashboardData.metrics.pending}</div>
+                    <div className="text-[11px] text-slate-400">{pct(dashboardData.metrics.pending)} ของทั้งหมด</div>
                   </div>
-                  <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center text-xl">
+                  <div className="hidden sm:flex w-10 h-10 shrink-0 rounded-xl bg-slate-100 text-slate-600 items-center justify-center text-xl">
                     <Icon name="activity-logs" size={22} />
                   </div>
                 </div>
               </div>
 
               {/* Recent Emails Table */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-                <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col min-h-0 lg:min-h-[200px]">
+                <div className="px-5 py-3.5 shrink-0 border-b border-slate-100 flex items-center justify-between">
                   <div>
                     <h3 className="font-bold text-sm text-slate-800">รายการอีเมลล่าสุด</h3>
                     <p className="text-[11px] text-slate-400">อีเมลที่เข้ามาในระบบล่าสุดผ่าน IMAP Listener</p>
@@ -1429,9 +1440,9 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                <div className="overflow-auto min-h-0">
+                  <table className="w-full text-left text-xs min-w-[720px]">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                       <tr>
                         <th className="p-3.5 pl-5">วันที่/เวลา</th>
                         <th className="p-3.5">อีเมลผู้รับ</th>
@@ -1457,7 +1468,7 @@ export default function App() {
                           <td className="p-3.5 text-right pr-5">
                             <button
                               onClick={() => { setInboxFilter('ALL'); setSelectedEmail(item); setCurrentTab('inbox'); }}
-                              className="px-3 py-1 bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 rounded-lg font-medium transition-colors cursor-pointer"
+                              className="px-3 py-1 whitespace-nowrap bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 rounded-lg font-medium transition-colors cursor-pointer"
                             >
                               ดูรายละเอียด
                             </button>
@@ -1475,7 +1486,7 @@ export default function App() {
           {/* TAB 2: INBOX (รายการอีเมล)                                                 */}
           {/* ========================================================================= */}
           {currentTab === 'inbox' && (
-            <div className="flex flex-col gap-4 h-[calc(100vh-8rem)]">
+            <div className="flex flex-col gap-4 h-[calc(100dvh-5.5rem)] min-h-[420px] lg:h-auto lg:min-h-0 lg:flex-1">
               <div className="flex items-center justify-between flex-wrap gap-4">
                 <div>
                   <h2 className="page-title">รายการอีเมล (Inbox)</h2>
@@ -1526,8 +1537,8 @@ export default function App() {
           {/* TAB 3: NEEDS REVIEW (คัดกรองเมลไม่อยู่ใน Whitelist)                         */}
           {/* ========================================================================= */}
           {currentTab === 'needs-review' && (
-            <div className="flex flex-col gap-4 h-[calc(100vh-8rem)]">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-4 h-[calc(100dvh-5.5rem)] min-h-[420px] lg:h-auto lg:min-h-0 lg:flex-1">
+              <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
                   <h2 className="page-title">Needs Review (ไม่พบใน Master Data)</h2>
                   <p className="text-xs text-slate-500">อีเมลขาเข้าที่ระบบไม่ส่งต่ออัตโนมัติ เจ้าหน้าที่ต้องตรวจสอบก่อน (ตรวจสอบ → ส่งต่ออีกครั้ง / เพิ่มผู้ส่งเข้า Master Data / ปิดรายการ)</p>
@@ -1545,8 +1556,8 @@ export default function App() {
           {/* TAB 4: MASTER DATA (รายการลูกค้าที่ได้รับอนุญาต)                             */}
           {/* ========================================================================= */}
           {currentTab === 'master-data' && (
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-4 lg:flex-1 lg:min-h-0">
+              <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
                   <h2 className="page-title">Master Data (รายการอีเมลที่อนุญาต)</h2>
                   <p className="text-xs text-slate-500">รายชื่อลูกค้าและคู่ค้าที่ระบบอนุญาตให้ Auto Forward ไปยังบริษัทประกัน</p>
@@ -1584,9 +1595,9 @@ export default function App() {
                 )}
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-auto min-h-0 lg:min-h-[200px]">
+                <table className="w-full text-left text-xs min-w-[720px]">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                     <tr>
                       <th className="p-3.5 pl-5">No.</th>
                       <th className="p-3.5">อีเมล (Whitelist)</th>
@@ -1612,10 +1623,10 @@ export default function App() {
                           <span className={`${dataBadge(item)} px-2.5 py-0.5 rounded-full font-bold text-[11px] whitespace-nowrap`}>
                             {isIncomplete(item) ? 'ข้อมูลไม่ครบ' : item.dataStatus || 'Valid'}
                           </span>
-                          {isIncomplete(item) && <div className="text-[11px] text-amber-700 mt-1">{dataProblems(item)}</div>}
+                          {isIncomplete(item) && <div className="text-[11px] text-amber-700">{dataProblems(item)}</div>}
                         </td>
                         <td className="p-3.5 text-center text-slate-700">{item.customerStatus || '-'}</td>
-                        <td className="p-3.5 text-right pr-5">
+                        <td className="p-3.5 text-right pr-5 whitespace-nowrap">
                           {canEdit && (<>
                           <button
                             onClick={() => {
@@ -1661,7 +1672,7 @@ export default function App() {
           {/* TAB: FOLLOW-UP (ติดตามลูกค้า: คิวโทร + บันทึกการโทร)                        */}
           {/* ========================================================================= */}
           {currentTab === 'follow-up' && (
-            <div className="space-y-5">
+            <div className="flex flex-col gap-4 lg:flex-1 min-[1200px]:min-h-0">
               <div>
                 <h2 className="page-title">ติดตามลูกค้า</h2>
                 <p className="text-xs text-slate-500">คิวโทรหลังส่งอีเมลแจ้งเตือน R1/R2 และบันทึกผลการโทร (บันทึกลงชีต Call_Logs และอัปเดตสถานะลูกค้าใน Master Data)</p>
@@ -1677,16 +1688,17 @@ export default function App() {
                   <button
                     key={key}
                     onClick={() => setFollowFilter(key)}
-                    className={`text-left bg-white border rounded-2xl p-4 cursor-pointer ${followFilter === key ? 'border-rose-500 ring-2 ring-rose-100' : 'border-slate-200 hover:border-slate-300'}`}
+                    className={`text-left bg-white border rounded-2xl px-4 py-3 cursor-pointer ${followFilter === key ? 'border-rose-500 ring-2 ring-rose-100' : 'border-slate-200 hover:border-slate-300'}`}
                   >
                     <div className="text-xs text-slate-500">{label}</div>
-                    <div className={`text-2xl font-black mt-1 ${color}`}>{followCounts[key]}</div>
+                    <div className={`text-2xl font-black leading-tight ${color}`}>{followCounts[key]}</div>
                   </button>
                 ))}
               </div>
 
-              <div className="flex flex-col xl:flex-row gap-5 items-start">
-                <div className="flex-1 min-w-0 w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="flex flex-col min-[1200px]:flex-row gap-4 items-start min-[1200px]:items-stretch min-[1200px]:flex-1 min-[1200px]:min-h-0">
+                {/* แผงบันทึกการโทรเปิดอยู่บนจอ ≥1200px (เช่น 1275px ที่ Windows 150%) → ซ่อนคอลัมน์รองให้ตารางไม่เบียด, ข้อมูลเดียวกันอยู่ในแผงแล้ว */}
+                <div className="flex-1 min-w-0 w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col min-[1200px]:min-h-0">
                   <div className="flex flex-wrap gap-1.5 p-3 border-b border-slate-200 text-xs">
                     {[
                       ['ALL', `ทั้งหมด (${followCounts.ALL})`],
@@ -1705,14 +1717,14 @@ export default function App() {
                       </button>
                     ))}
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs min-w-[720px]">
-                      <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                  <div className="relative overflow-auto min-h-0">
+                    <table className={`w-full text-left text-xs min-w-[720px] ${followSelected ? 'min-[1200px]:max-2xl:min-w-0' : ''}`}>
+                      <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                         <tr>
                           <th className="p-3.5 pl-5">ลูกค้า</th>
-                          <th className="p-3.5">เบอร์โทร</th>
-                          <th className="p-3.5">อีเมลล่าสุด</th>
-                          <th className="p-3.5">วันหมดอายุ</th>
+                          <th className={`p-3.5 ${hideWhenPanel}`}>เบอร์โทร</th>
+                          <th className={`p-3.5 ${hideWhenPanel}`}>อีเมลล่าสุด</th>
+                          <th className={`p-3.5 ${hideWhenPanel}`}>วันหมดอายุ</th>
                           <th className="p-3.5">สถานะลูกค้า</th>
                           <th className="p-3.5">นัดครั้งถัดไป</th>
                           <th className="p-3.5 pr-5"><span className="sr-only">การดำเนินการ</span></th>
@@ -1726,13 +1738,13 @@ export default function App() {
                           const due = dueLabel(f);
                           return (
                             <tr key={f.id} className={followSelectedId === f.id ? 'bg-rose-50/70' : 'hover:bg-slate-50/80'}>
-                              <td className="p-3.5 pl-5">
+                              <td className="p-3.5 pl-5 min-w-[150px]">
                                 <div className="font-bold text-slate-800">{f.name || f.email}</div>
                                 <div className="text-[11px] text-slate-500">{f.type || '-'}</div>
                               </td>
-                              <td className="p-3.5 whitespace-nowrap">{f.phone || '-'}</td>
-                              <td className="p-3.5 whitespace-nowrap">{f.lastMail}</td>
-                              <td className="p-3.5 whitespace-nowrap">{f.expiry || '-'}</td>
+                              <td className={`p-3.5 whitespace-nowrap ${hideWhenPanel}`}>{f.phone || '-'}</td>
+                              <td className={`p-3.5 whitespace-nowrap ${hideWhenPanel}`}>{f.lastMail}</td>
+                              <td className={`p-3.5 whitespace-nowrap ${hideWhenPanel}`}>{f.expiry || '-'}</td>
                               <td className="p-3.5"><span className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] whitespace-nowrap ${customerStatusBadge(f.customerStatus)}`}>{f.customerStatus || 'รอดำเนินการ'}</span></td>
                               <td className="p-3.5 whitespace-nowrap"><span className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${due.cls}`}>{due.text}</span></td>
                               <td className="p-3.5 pr-5 text-right">
@@ -1753,7 +1765,7 @@ export default function App() {
                 </div>
 
                 {followSelected && (
-                  <aside className="w-full xl:w-[400px] shrink-0 bg-white rounded-2xl border border-slate-200 shadow-xs">
+                  <aside className="w-full min-[1200px]:w-[340px] shrink-0 bg-white rounded-2xl border border-slate-200 shadow-xs min-[1200px]:overflow-y-auto">
                     <div className="p-4 border-b border-slate-200 flex justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-[11px] text-slate-500">บันทึกการโทร</div>
@@ -1863,8 +1875,8 @@ export default function App() {
           {/* TAB 5: EMAIL TEMPLATES (เทมเพลตอีเมล HTML)                                  */}
           {/* ========================================================================= */}
           {currentTab === 'templates' && isAdmin && (
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-4 lg:flex-1 lg:min-h-0">
+              <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
                   <h2 className="page-title">เทมเพลตอีเมล (Email Templates)</h2>
                   <p className="text-xs text-slate-500">จัดการเนื้อหาอีเมลและโค้ด HTML สำหรับส่งแจ้งลูกค้าและบริษัทประกัน</p>
@@ -1890,9 +1902,9 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-auto min-h-0 lg:min-h-[200px]">
+                <table className="w-full text-left text-xs min-w-[720px]">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                     <tr>
                       <th className="p-3.5 pl-5">ชื่อเทมเพลต</th>
                       <th className="p-3.5">หัวข้อ (Subject)</th>
@@ -1916,7 +1928,7 @@ export default function App() {
                             {t.status}
                           </span>
                         </td>
-                        <td className="p-3.5 text-right pr-5 space-x-2">
+                        <td className="p-3.5 text-right pr-5 space-x-2 whitespace-nowrap">
                           <button
                             onClick={() => {
                               setTemplateForm(t);
@@ -1946,18 +1958,18 @@ export default function App() {
           {/* TAB 6: SYSTEM SETTINGS (ตั้งค่าระบบ - ชีต config)                            */}
           {/* ========================================================================= */}
           {currentTab === 'settings' && isAdmin && (
-            <div className="space-y-5">
+            <div className="flex flex-col gap-4 lg:flex-1 lg:min-h-0">
               <div>
                 <h2 className="page-title">ตั้งค่าระบบ (System Settings)</h2>
                 <p className="text-xs text-slate-500">ซิงค์การตั้งค่าทั้งหมดลงใน Google Sheet แผ่นงาน: <code className="bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded font-mono font-bold">config</code></p>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 md:grid-cols-4">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden lg:min-h-0 lg:flex-1 grid grid-cols-1 md:grid-cols-[220px_1fr]">
                 {/* Left Sub-tabs */}
-                <div className="p-2.5 border-r border-slate-200 space-y-1 text-[13.5px] font-semibold">
+                <div className="p-2.5 border-b md:border-b-0 md:border-r border-slate-200 flex md:flex-col gap-1 overflow-x-auto text-[13.5px] font-semibold">
                   <button
                     onClick={() => setSettingsSubTab('insurance')}
-                    className={`w-full text-left min-h-11 px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap md:w-full text-left min-h-11 px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
                       settingsSubTab === 'insurance' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-rose-50 hover:text-rose-600'
                     }`}
                   >
@@ -1965,7 +1977,7 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => setSettingsSubTab('general')}
-                    className={`w-full text-left min-h-11 px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap md:w-full text-left min-h-11 px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
                       settingsSubTab === 'general' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-rose-50 hover:text-rose-600'
                     }`}
                   >
@@ -1973,7 +1985,7 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => setSettingsSubTab('drive-links')}
-                    className={`w-full text-left min-h-11 px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap md:w-full text-left min-h-11 px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
                       settingsSubTab === 'drive-links' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-rose-50 hover:text-rose-600'
                     }`}
                   >
@@ -1981,7 +1993,7 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => setSettingsSubTab('users')}
-                    className={`w-full text-left min-h-11 px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap md:w-full text-left min-h-11 px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
                       settingsSubTab === 'users' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-rose-50 hover:text-rose-600'
                     }`}
                   >
@@ -1990,7 +2002,7 @@ export default function App() {
                 </div>
 
                 {/* Subtab Contents */}
-                <div className="p-6 md:col-span-3 space-y-5">
+                <div className="p-4 lg:p-6 min-w-0 space-y-5 lg:overflow-y-auto">
                   {/* Subtab 1: Insurance Email */}
                   {settingsSubTab === 'insurance' && (
                     <div className="space-y-4 max-w-lg">
@@ -2125,7 +2137,7 @@ export default function App() {
                   {/* Subtab 3: Google Drive Links */}
                   {settingsSubTab === 'drive-links' && (
                     <div className="space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                      <div className="flex items-center justify-between flex-wrap gap-3 border-b border-slate-100 pb-3">
                         <div>
                           <h3 className="font-bold text-sm text-slate-800">เอกสารแนบเมลแจ้งเตือน (Google Drive)</h3>
                           <p className="text-xs text-slate-500">ทุกไฟล์ในรายการนี้ถูกแนบเป็นไฟล์ไปกับเมล R1 และ R2 ทุกฉบับ ต้องแชร์ไฟล์ให้อีเมล Service Account ถ้าดึงไฟล์ใดไม่ได้ ระบบจะไม่ส่งเมลรอบนั้น</p>
@@ -2138,7 +2150,7 @@ export default function App() {
                         </button>
                       </div>
 
-                      <table className="w-full text-left text-xs border border-slate-100 rounded-xl overflow-hidden">
+                      <div className="overflow-x-auto border border-slate-100 rounded-xl"><table className="w-full text-left text-xs min-w-[560px]">
                         <thead className="bg-slate-50 font-semibold text-slate-500">
                           <tr>
                             <th className="p-3">ชื่อเอกสาร</th>
@@ -2168,14 +2180,14 @@ export default function App() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </div>
                   )}
 
                   {/* Subtab 4: User Access Management */}
                   {settingsSubTab === 'users' && (
                     <div className="space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                      <div className="flex items-center justify-between flex-wrap gap-3 border-b border-slate-100 pb-3">
                         <div>
                           <h3 className="font-bold text-sm text-slate-800">จัดการสิทธิ์บุคคลที่เข้าถึงได้ (User Permissions)</h3>
                           <p className="text-xs text-slate-500">กำหนดรายชื่ออีเมลและ Role (Admin / Staff / Viewer) ที่สามารถล็อกอินเข้าระบบได้</p>
@@ -2188,7 +2200,7 @@ export default function App() {
                         </button>
                       </div>
 
-                      <table className="w-full text-left text-xs border border-slate-100 rounded-xl overflow-hidden">
+                      <div className="overflow-x-auto border border-slate-100 rounded-xl"><table className="w-full text-left text-xs min-w-[560px]">
                         <thead className="bg-slate-50 font-semibold text-slate-500">
                           <tr>
                             <th className="p-3">อีเมล</th>
@@ -2210,7 +2222,7 @@ export default function App() {
                                   {u.role}
                                 </span>
                               </td>
-                              <td className="p-3 text-right space-x-3">
+                              <td className="p-3 text-right space-x-3 whitespace-nowrap">
                                 <button
                                   onClick={() => openUserModal(u)}
                                   className="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer"
@@ -2229,7 +2241,7 @@ export default function App() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </div>
                   )}
                 </div>
@@ -2241,15 +2253,15 @@ export default function App() {
           {/* TAB 7: ACTIVITY LOGS (ประวัติการทำงาน)                                      */}
           {/* ========================================================================= */}
           {currentTab === 'activity-logs' && (
-            <div className="space-y-5">
+            <div className="flex flex-col gap-4 lg:flex-1 lg:min-h-0">
               <div>
                 <h2 className="page-title">ประวัติการทำงาน (Activity Logs)</h2>
                 <p className="text-xs text-slate-500">Audit trail บันทึกทุกเหตุการณ์ การล็อกอิน การส่งต่ออีเมล และการปรับแต่งค่าในระบบ</p>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-auto min-h-0 lg:min-h-[200px]">
+                <table className="w-full text-left text-xs min-w-[720px]">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                     <tr>
                       <th className="p-3.5 pl-5">เวลา</th>
                       <th className="p-3.5">ผู้ทำรายการ</th>
@@ -2294,7 +2306,7 @@ export default function App() {
       {/* ========================================================================= */}
       {isCustomerModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 border border-slate-200">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md md:max-w-2xl w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 md:p-6 border border-slate-200">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
               <h3 className="font-bold text-sm text-slate-800">
                 {editingCustomer ? 'แก้ไขข้อมูลลูกค้า Master Data' : 'เพิ่มลูกค้าใหม่ลง Master Data'}
@@ -2302,7 +2314,7 @@ export default function App() {
               <button onClick={() => setIsCustomerModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
             </div>
 
-            <form onSubmit={handleSaveCustomer} className="space-y-3 text-xs">
+            <form onSubmit={handleSaveCustomer} className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">ชื่อบริษัท / องค์กร *</label>
                 <input
@@ -2374,7 +2386,7 @@ export default function App() {
                 />
               </div>
 
-              <div>
+              <div className="md:col-span-2">
                 <label className="block font-semibold text-slate-700 mb-1">สถานะข้อมูล (Data Status)</label>
                 <select
                   value={customerForm.dataStatus || ''}
@@ -2389,7 +2401,7 @@ export default function App() {
                 <span className="text-[11px] text-slate-400 mt-1 block">ถ้าอีเมลไม่ถูกต้องหรือไม่มีวันหมดอายุ ระบบจะตั้งเป็น "ข้อมูลไม่ครบ" ให้อัตโนมัติ และกลับเป็น Valid เมื่อข้อมูลครบ</span>
               </div>
 
-              <div>
+              <div className="md:col-span-2">
                 <label className="block font-semibold text-slate-700 mb-1">หมายเหตุ</label>
                 <textarea
                   rows={2}
@@ -2434,7 +2446,7 @@ export default function App() {
                 )}
               </div>
 
-              <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
+              <div className="md:col-span-2 pt-3 flex justify-end gap-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsCustomerModalOpen(false)}
@@ -2488,7 +2500,7 @@ export default function App() {
       {/* ========================================================================= */}
       {renewTarget && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 border border-slate-200">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 md:p-6 border border-slate-200">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
               <h3 className="font-bold text-sm text-slate-800">ต่ออายุกรมธรรม์: {renewTarget.name || renewTarget.email}</h3>
               <button onClick={() => setRenewTarget(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
@@ -2533,10 +2545,10 @@ export default function App() {
       {/* ========================================================================= */}
       {isTemplateModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-5xl w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-y-auto md:overflow-hidden border border-slate-200">
             {/* Header */}
-            <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-3">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50 shrink-0">
+              <div className="flex items-center flex-wrap gap-x-3 gap-y-1 min-w-0">
                 <h3 className="font-bold text-sm text-slate-800">
                   {templateForm.id ? `แก้ไขเทมเพลต: ${templateForm.name}` : 'สร้างเทมเพลตอีเมลใหม่'}
                 </h3>
@@ -2633,7 +2645,7 @@ export default function App() {
             </div>
 
             {/* Split View: Editor Pane (Left) vs Live HTML Preview (Right) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 flex-1 min-h-[420px] overflow-hidden divide-y md:divide-y-0 md:divide-x divide-slate-200">
+            <div className="grid grid-cols-1 md:grid-cols-2 shrink-0 md:shrink md:flex-1 md:min-h-[300px] md:overflow-hidden divide-y md:divide-y-0 md:divide-x divide-slate-200">
 
               {/* LEFT PANE: SIMPLE FORM OR RAW HTML */}
               {templateEditorMode === 'simple' ? (
@@ -2822,7 +2834,7 @@ export default function App() {
                     value={templateForm.htmlContent}
                     onChange={(e) => setTemplateForm({ ...templateForm, htmlContent: e.target.value })}
                     placeholder="เขียนโค้ด HTML ที่นี่..."
-                    className="flex-1 w-full bg-slate-950 text-emerald-300 font-mono text-xs p-3 rounded-xl border border-slate-800 focus:outline-none focus:ring-1 focus:ring-rose-500 resize-none"
+                    className="flex-1 w-full min-h-[240px] bg-slate-950 text-emerald-300 font-mono text-xs p-3 rounded-xl border border-slate-800 focus:outline-none focus:ring-1 focus:ring-rose-500 resize-none"
                   />
                   <div className="pt-2 flex items-center gap-1.5 flex-wrap">
                     <span className="text-[10px] text-slate-400 font-mono">แทรกตัวแปร:</span>
@@ -2893,7 +2905,7 @@ export default function App() {
             </div>
 
             {/* Footer */}
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center">
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap gap-3 justify-between items-center shrink-0">
               <span className="text-[11px] text-slate-500">
                 💡 ข้อความทั้งหมดจะถูกแปลงเป็น HTML คุณภาพสูงและบันทึกลง Google Sheet
               </span>
@@ -2923,7 +2935,7 @@ export default function App() {
       {/* ========================================================================= */}
       {isUserModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 border border-slate-200">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 md:p-6 border border-slate-200">
             <h3 className="font-bold text-sm text-slate-800 mb-4">{editingUserEmail ? 'แก้ไขสิทธิ์ผู้ใช้งาน (Sheet config)' : 'เพิ่มสิทธิ์ผู้ใช้งานใหม่ (Sheet config)'}</h3>
             <form onSubmit={handleAddUserAccess} className="space-y-3 text-xs">
               <div>
@@ -2994,7 +3006,7 @@ export default function App() {
       {/* ========================================================================= */}
       {isDriveModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 border border-slate-200">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 md:p-6 border border-slate-200">
             <h3 className="font-bold text-sm text-slate-800 mb-4">เพิ่มลิงก์ Google Drive (Sheet config)</h3>
             <form onSubmit={handleAddDriveLink} className="space-y-3 text-xs">
               <div>
