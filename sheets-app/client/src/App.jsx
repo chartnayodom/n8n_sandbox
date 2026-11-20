@@ -1,11 +1,17 @@
 import React, { useState, useEffect } from 'react';
+import { CONTRACT_STATUS, toIsoDate, expiryMonthKey } from './lib/customers';
+import ExpiryMonthCards from './components/ExpiryMonthCards';
+import ContractModal from './components/ContractModal';
+import ForwardRoutes from './components/ForwardRoutes';
+import OurCustomers from './pages/OurCustomers';
 
 const INSURANCE_TYPES = ['ประกันสุขภาพกลุ่ม', 'ประกันชีวิตกลุ่ม', 'ประกันอุบัติเหตุกลุ่ม'];
 // ต้องตรงกับ CUSTOMER_STATUSES ฝั่ง server และค่าในชีต ('ยังไม่สนใจ' หยุด R2, 'ไม่ติดต่อ / ปิดงาน' หยุดทุกรอบ)
-const CUSTOMER_STATUSES = ['รอดำเนินการ', 'สนใจ / ดำเนินการต่อ', 'นัดหมายติดตาม', 'ยังไม่สนใจ', 'ไม่ติดต่อ / ปิดงาน'];
+// 'ทำสัญญาแล้ว' ตั้งได้ทางเดียวผ่าน ContractModal (POST /api/master-data/:id/contract) ห้ามส่งผ่าน call-logs
+const CUSTOMER_STATUSES = ['รอดำเนินการ', 'สนใจ / ดำเนินการต่อ', 'นัดหมายติดตาม', 'ยังไม่สนใจ', 'ไม่ติดต่อ / ปิดงาน', CONTRACT_STATUS];
 const PREVIEW_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const PREVIEW_FRAME_TYPES = ['application/pdf', 'text/plain'];
-const CUSTOMER_STATUS_HINTS = { 'ยังไม่สนใจ': ' (หยุดส่งอีเมลรอบ 3 เดือน)', 'ไม่ติดต่อ / ปิดงาน': ' (หยุดส่งอีเมลทุกรอบ)' };
+const CUSTOMER_STATUS_HINTS = { 'ยังไม่สนใจ': ' (หยุดส่งอีเมลรอบ 3 เดือน)', 'ไม่ติดต่อ / ปิดงาน': ' (หยุดส่งอีเมลทุกรอบ)', [CONTRACT_STATUS]: ' (กรอกเลขกรมธรรม์ + วันหมดอายุใหม่)' };
 // Session Timeout: ไม่มีการใช้งาน (คลิก/พิมพ์) 2 ชม. = ออกจากระบบ เตือนก่อน 5 นาที ต่ออายุที่ server ไม่เกินทุก 5 นาที
 // เวลาใช้งานล่าสุดเก็บใน localStorage เพื่อให้ทุกแท็บใช้ค่าเดียวกัน (ใช้แท็บไหนก็ไม่ถูกออก)
 const IDLE_MS = 2 * 60 * 60 * 1000;
@@ -32,6 +38,7 @@ const ICON = {
   inbox: 'M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z',
   'needs-review': 'M12 3l9.5 17h-19zM12 10v4M12 17.5v.01',
   'master-data': 'M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  'our-customers': 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5',
   'follow-up': 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z',
   templates: 'M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M9 13h6M9 17h6',
   settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
@@ -199,6 +206,8 @@ export default function App() {
   const emptyCustomerForm = { name: '', email: '', phone: '', type: '', policy: '', currentInsurer: '', dataStatus: 'Valid', customerStatus: '', notes: '', expiry: '' };
   const [customerForm, setCustomerForm] = useState(emptyCustomerForm);
   const [masterFilter, setMasterFilter] = useState('ALL'); // ALL | INCOMPLETE | INVALID
+  const [expiryMonth, setExpiryMonth] = useState(null); // Expiry Month 'YYYY-MM' | 'LATER' | null (AND กับ masterFilter)
+  const [contractTarget, setContractTarget] = useState(null); // ลูกค้าที่กำลังบันทึก "ทำสัญญาแล้ว"
 
   // Renew Modal (ต่ออายุกรมธรรม์: เจ้าหน้าที่กรอกวันหมดอายุใหม่เอง)
   const [renewTarget, setRenewTarget] = useState(null);
@@ -422,7 +431,8 @@ export default function App() {
       const res = await api(editingCustomer ? `/api/master-data/${editingCustomer.id}` : '/api/master-data', {
         method: editingCustomer ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(customerForm)
+        // server ไม่รับ 'ทำสัญญาแล้ว' ผ่าน PUT → ตัดฟิลด์ออก (undefined = คงสถานะเดิม, ส่งค่าว่างจะล้างสถานะ)
+        body: JSON.stringify({ ...customerForm, customerStatus: customerForm.customerStatus === CONTRACT_STATUS ? undefined : customerForm.customerStatus })
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -639,16 +649,6 @@ export default function App() {
   // ติดตามลูกค้า (Flow ขั้นตอน 4-5): คิวโทรหลังส่งอีเมล R1/R2 + บันทึกผลการโทร
   // ==========================================
   const [todayIso] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })); // วันนี้ (เวลาไทย) ณ ตอนเปิดหน้า
-  // วันที่ในชีตอาจเป็น yyyy-mm-dd หรือ dd/mm/yyyy (พ.ศ. ได้) แปลงเป็น yyyy-mm-dd เพื่อเทียบกับวันนี้
-  const toIsoDate = value => {
-    const s = String(value || '').trim();
-    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-    m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
-    if (!m) return '';
-    const year = +m[3] > 2400 ? +m[3] - 543 : +m[3];
-    return `${year}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  };
   const isMailSent = status => ['Sent', 'สำเร็จ'].includes((status || '').trim());
   const DUE_ORDER = { OVERDUE: 0, TODAY: 1, NEVER: 2, LATER: 3, NONE: 4 };
   // คิวโทร = ลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และยังไม่ปิดงาน เรียง เลยกำหนด → วันนี้ → ยังไม่เคยโทร → นัดล่วงหน้า
@@ -694,6 +694,7 @@ export default function App() {
     : [];
   const customerStatusBadge = status => {
     const s = status || '';
+    if (s === CONTRACT_STATUS) return 'bg-sky-100 text-sky-800';
     if (s.includes('ปิดงาน')) return 'bg-red-100 text-red-800';
     if (s.includes('ไม่สนใจ')) return 'bg-orange-100 text-orange-800';
     if (s.includes('นัดหมาย')) return 'bg-rose-100 text-rose-800';
@@ -725,7 +726,8 @@ export default function App() {
       const res = await api('/api/call-logs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...callForm, customerId: followSelected.id })
+        // ลูกค้าที่ทำสัญญาแล้ว: ส่งสถานะว่าง = server คงสถานะเดิม (call-logs ไม่รับ 'ทำสัญญาแล้ว')
+        body: JSON.stringify({ ...callForm, customerStatus: callForm.customerStatus === CONTRACT_STATUS ? '' : callForm.customerStatus, customerId: followSelected.id })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
@@ -750,7 +752,8 @@ export default function App() {
   const isIncomplete = item => item.dataStatus === 'ข้อมูลไม่ครบ' || (item.dataIssues || []).length > 0;
   const dataBadge = item => (isIncomplete(item) ? 'badge-review' : item.dataStatus === 'Invalid' ? 'badge-failed' : 'badge-sent');
   const filteredMaster = masterData.filter(item =>
-    masterFilter === 'INCOMPLETE' ? isIncomplete(item) : masterFilter === 'INVALID' ? item.dataStatus === 'Invalid' : true
+    (masterFilter === 'INCOMPLETE' ? isIncomplete(item) : masterFilter === 'INVALID' ? item.dataStatus === 'Invalid' : true) &&
+    (!expiryMonth || expiryMonthKey(item.expiry, todayIso) === expiryMonth)
   );
   const isPendingStatus = status => status === 'Pending' || status === 'Failed'; // ค้างส่ง / รอ Retry
 
@@ -1253,6 +1256,7 @@ export default function App() {
               { key: 'inbox', label: 'รายการอีเมล (Inbox)', count: emails.length },
               { key: 'needs-review', label: 'Needs Review', count: needsReviewEmails.length, hot: true },
               { key: 'master-data', label: 'Master Data (ลูกค้า)' },
+              { key: 'our-customers', label: 'Our Customers (ลูกค้าของฉัน)' },
               { key: 'follow-up', label: 'ติดตามลูกค้า', count: followCounts.TODAY + followCounts.OVERDUE, hot: true },
               { key: 'templates', label: 'เทมเพลตอีเมล (Template)', admin: true },
               { key: 'settings', label: 'ตั้งค่าระบบ (Settings)', admin: true },
@@ -1576,6 +1580,8 @@ export default function App() {
                 )}
               </div>
 
+              <ExpiryMonthCards customers={masterData} todayIso={todayIso} value={expiryMonth} onChange={setExpiryMonth} />
+
               <div className="flex flex-wrap gap-2 text-xs">
                 {[
                   ['ALL', `ทั้งหมด (${masterData.length})`],
@@ -1637,6 +1643,14 @@ export default function App() {
                           >
                             ต่ออายุ
                           </button>
+                          {item.customerStatus !== CONTRACT_STATUS && (
+                            <button
+                              onClick={() => setContractTarget(item)}
+                              className="px-3 py-1 text-sky-700 hover:bg-sky-50 rounded-lg font-semibold cursor-pointer"
+                            >
+                              ทำสัญญาแล้ว
+                            </button>
+                          )}
                           <button
                             onClick={() => {
                               setEditingCustomer(item);
@@ -1666,6 +1680,18 @@ export default function App() {
                 </table>
               </div>
             </div>
+          )}
+
+          {currentTab === 'our-customers' && (
+            <OurCustomers
+              masterData={masterData}
+              todayIso={todayIso}
+              canEdit={canEdit}
+              templates={templates}
+              api={api}
+              showToast={showToast}
+              onSent={fetchAllData}
+            />
           )}
 
           {/* ========================================================================= */}
@@ -1797,7 +1823,9 @@ export default function App() {
                         <select
                           id="call-status"
                           value={callForm.customerStatus}
-                          onChange={(e) => setCallForm({ ...callForm, customerStatus: e.target.value })}
+                          onChange={(e) => (e.target.value === CONTRACT_STATUS
+                            ? setContractTarget(followSelected)
+                            : setCallForm({ ...callForm, customerStatus: e.target.value }))}
                           className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500"
                         >
                           {CUSTOMER_STATUSES.map(st => (
@@ -2078,6 +2106,15 @@ export default function App() {
                         </button>
                       </div>
                     </div>
+                  )}
+                  {settingsSubTab === 'insurance' && (
+                    <ForwardRoutes
+                      routes={config.forwardRoutes || []}
+                      typeOptions={[...new Set([...INSURANCE_TYPES, ...masterData.map(m => (m.type || '').trim())].filter(Boolean))]}
+                      api={api}
+                      showToast={showToast}
+                      onSaved={fetchAllData}
+                    />
                   )}
 
                   {/* Subtab 2: General & Webhook */}
@@ -2420,7 +2457,8 @@ export default function App() {
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500"
                   >
                     <option value="">— ยังไม่ระบุ —</option>
-                    {CUSTOMER_STATUSES.map(st => (
+                    {/* 'ทำสัญญาแล้ว' ตั้งผ่านปุ่มในตารางเท่านั้น (แสดงไว้เฉพาะเมื่อเป็นค่าปัจจุบัน) */}
+                    {CUSTOMER_STATUSES.filter(st => st !== CONTRACT_STATUS || editingCustomer.customerStatus === CONTRACT_STATUS).map(st => (
                       <option key={st} value={st}>{st}{CUSTOMER_STATUS_HINTS[st] || ''}</option>
                     ))}
                     {customerForm.customerStatus && !CUSTOMER_STATUSES.includes(customerForm.customerStatus) && (
@@ -2493,6 +2531,17 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {contractTarget && (
+        <ContractModal
+          customer={contractTarget}
+          todayIso={todayIso}
+          api={api}
+          showToast={showToast}
+          onClose={() => setContractTarget(null)}
+          onDone={fetchAllData}
+        />
       )}
 
       {/* ========================================================================= */}
