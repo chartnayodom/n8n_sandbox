@@ -1,5 +1,6 @@
 const { google } = require('googleapis');
 const { fetchMailAttachments } = require('./mailbox');
+const { createMailer, smtpConfig } = require('./mailer');
 require('dotenv').config();
 
 // ponytail: activity log อยู่ใน memory (หายเมื่อรีสตาร์ท, ไม่มีแท็บในชีต) ย้ายลงชีตเมื่อต้องการเก็บถาวร
@@ -108,6 +109,7 @@ async function getConfig() {
   const system = {};
   const driveLinks = [];
   const users = [];
+  const forwardRoutes = []; // FORWARD_ROUTE: Key = Insurance_Type, Value = อีเมลปลายทาง (คั่นด้วย ,)
 
   rows.forEach((r, idx) => {
     const category = (r[0] || '').trim().toUpperCase();
@@ -123,10 +125,12 @@ async function getConfig() {
       driveLinks.push({ name: key, url: value, description, _rowIndex: rowIndex });
     } else if (category === 'USER_ACCESS') {
       users.push({ email: key, name: value, role: normalizeRole(permissionRole), description, _rowIndex: rowIndex });
+    } else if (category === 'FORWARD_ROUTE') {
+      forwardRoutes.push({ type: key, emails: value, description, _rowIndex: rowIndex });
     }
   });
 
-  return { system, driveLinks, users };
+  return { system, driveLinks, users, forwardRoutes };
 }
 
 async function saveConfigItem({ category, key, value, permissionRole = '', description = '' }) {
@@ -375,9 +379,12 @@ async function updateMasterData(id, item) {
 
 // สถานะลูกค้าหลังโทรติดตาม (ตรงกับค่าในชีต Master_Data) n8n filter อ่านค่านี้แบบ includes:
 // มีคำว่า 'ไม่สนใจ' → หยุดส่ง R2, มีคำว่า 'ปิดงาน' → หยุดส่งทุกรอบ
-const CUSTOMER_STATUSES = ['รอดำเนินการ', 'สนใจ / ดำเนินการต่อ', 'นัดหมายติดตาม', 'ยังไม่สนใจ', 'ไม่ติดต่อ / ปิดงาน'];
+// 'ทำสัญญาแล้ว' = Our Customer ตั้งได้ทางเดียวผ่าน contractMasterData (ต้องมี Policy No + วันหมดอายุใหม่)
+const CONTRACTED = 'ทำสัญญาแล้ว';
+const CUSTOMER_STATUSES = ['รอดำเนินการ', 'สนใจ / ดำเนินการต่อ', 'นัดหมายติดตาม', 'ยังไม่สนใจ', 'ไม่ติดต่อ / ปิดงาน', CONTRACTED];
 
 function assertCustomerStatus(status) {
+  if (status === CONTRACTED) throw new Error('ตั้งสถานะ "ทำสัญญาแล้ว" ได้จากปุ่ม "ทำสัญญาแล้ว" เท่านั้น (ต้องระบุ Policy No และวันหมดอายุ)');
   if (!CUSTOMER_STATUSES.includes(status)) {
     throw new Error(`สถานะลูกค้าไม่ถูกต้อง: ${status} (ใช้ได้: ${CUSTOMER_STATUSES.join(', ')})`);
   }
@@ -385,15 +392,20 @@ function assertCustomerStatus(status) {
 
 // ต่ออายุ: เจ้าหน้าที่กรอกวันหมดอายุใหม่เอง (ISO yyyy-mm-dd) แล้ว reset รอบส่งเมลและสถานะติดตามเพื่อเริ่มรอบใหม่
 // เขียนเฉพาะเซลล์ที่เกี่ยวข้อง ไม่เขียนทับทั้งแถว เพื่อไม่ชนกับที่ n8n อัปเดตสถานะส่งเมลพร้อมกัน
-async function renewMasterData(id, expiry) {
-  const sheets = getSheetsClient();
-  if (!sheets) throw new Error('Google Sheets credentials not configured');
-
+// วันหมดอายุใหม่ต้องเป็น yyyy-mm-dd และหลังวันนี้ (เวลาไทย)
+function assertFutureDate(expiry) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(expiry || '') || isNaN(new Date(expiry).getTime())) {
     throw new Error('กรุณาระบุวันหมดอายุกรมธรรม์ใหม่ให้ถูกต้อง');
   }
   const todayBkk = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
   if (expiry <= todayBkk) throw new Error('วันหมดอายุใหม่ต้องเป็นวันในอนาคต');
+}
+
+async function renewMasterData(id, expiry) {
+  const sheets = getSheetsClient();
+  if (!sheets) throw new Error('Google Sheets credentials not configured');
+
+  assertFutureDate(expiry);
 
   const found = (await getMasterData()).find(r => r.id === String(id));
   if (!found) throw new Error(`Customer with ID ${id} not found`);
@@ -407,13 +419,54 @@ async function renewMasterData(id, expiry) {
       data: [
         { range: `Master_Data!G${row}:I${row}`, values: [[expiry, dataStatus, reviewReason]] },
         { range: `Master_Data!J${row}:M${row}`, values: [['Pending', '', 'Pending', '']] },
-        { range: `Master_Data!N${row}:O${row}`, values: [['รอดำเนินการ', '']] }
+        // Our Customer ต่ออายุแล้วยังเป็น Our Customer (ไม่ล้าง ทำสัญญาแล้ว)
+        { range: `Master_Data!N${row}:O${row}`, values: [[found.customerStatus === CONTRACTED ? CONTRACTED : 'รอดำเนินการ', '']] }
       ]
     }
   });
 
   logActivity('MASTER_DATA_RENEW', `ต่ออายุลูกค้า ID ${id} (${found.email}) วันหมดอายุ ${found.expiry || '-'} → ${expiry}`, 'Admin');
   return { success: true, expiry };
+}
+
+// ทำสัญญาแล้ว: บันทึก Policy No + วันหมดอายุของกรมธรรม์ที่ทำกับเรา แล้วเริ่ม Mail Round ใหม่
+// เขียนเฉพาะ F, G:I, J:M, N:O ไม่เขียนทับทั้งแถว (กันชนกับ n8n เหมือน renewMasterData)
+async function contractMasterData(id, { policyNo, expiry } = {}) {
+  const sheets = getSheetsClient();
+  if (!sheets) throw new Error('Google Sheets credentials not configured');
+
+  const policy = String(policyNo || '').trim();
+  if (!policy) throw new Error('กรุณาระบุ Policy No');
+  assertFutureDate(expiry);
+
+  const found = (await getMasterData()).find(r => r.id === String(id));
+  if (!found) throw new Error(`Customer with ID ${id} not found`);
+
+  const row = found._rowIndex;
+  const [dataStatus, reviewReason] = resolveDataStatus(found.dataStatus, dataIssues({ email: found.email, expiry }));
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID(),
+    requestBody: {
+      valueInputOption: 'USER_ENTERED',
+      data: [
+        { range: `Master_Data!F${row}`, values: [[policy]] },
+        { range: `Master_Data!G${row}:I${row}`, values: [[expiry, dataStatus, reviewReason]] },
+        { range: `Master_Data!J${row}:M${row}`, values: [['Pending', '', 'Pending', '']] },
+        { range: `Master_Data!N${row}:O${row}`, values: [[CONTRACTED, '']] }
+      ]
+    }
+  });
+
+  logActivity('MASTER_DATA_CONTRACT', `ลูกค้า ID ${id} (${found.email}) ทำสัญญาแล้ว Policy ${policy} หมดอายุ ${expiry}`, 'Admin');
+  return {
+    success: true,
+    item: {
+      ...found, policy, expiry, dataStatus, reviewReason,
+      mailR1Status: 'Pending', mailR1Date: '', mailR2Status: 'Pending', mailR2Date: '',
+      customerStatus: CONTRACTED, nextFollowup: '',
+      dataIssues: dataIssues({ email: found.email, expiry })
+    }
+  };
 }
 
 // ==========================================
@@ -658,6 +711,72 @@ async function reForwardEmail(id) {
   return { success: true, message: `ส่งต่ออีเมล ${id} สำเร็จ` };
 }
 
+// ==========================================
+// 3.1 BROADCAST (ส่งถึง Our Customer ทีละราย จาก server เอง)
+// ==========================================
+const BROADCAST_MAX_BYTES = 20 * 1024 * 1024;
+const escapeHtml = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const fillPlaceholders = (text, vars, esc = s => s) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? esc(vars[k]) : m));
+
+async function broadcast({ subject, html, attachments = [], customerIds } = {}) {
+  const bad = (status, message) => Object.assign(new Error(message), { status });
+  if (!String(subject || '').trim() || !String(html || '').trim()) throw bad(400, 'กรุณาระบุหัวข้อและเนื้อหาอีเมล');
+  if (!Array.isArray(customerIds) || !customerIds.length) throw bad(400, 'กรุณาเลือกลูกค้าอย่างน้อย 1 ราย');
+  if (!Array.isArray(attachments)) throw bad(400, 'attachments ต้องเป็น array');
+
+  // ขนาดรวมไฟล์แนบ + รูปที่ฝังใน html (นับขนาดหลังถอด base64)
+  const inlineImages = [...html.matchAll(/data:[^;"']+;base64,([A-Za-z0-9+/=]+)/g)].map(m => m[1]);
+  const totalBytes = [...attachments.map(a => a.base64 || ''), ...inlineImages].reduce((n, b64) => n + Buffer.byteLength(b64, 'base64'), 0);
+  if (totalBytes > BROADCAST_MAX_BYTES) throw bad(413, 'ไฟล์แนบและรูปรวมกันต้องไม่เกิน 20MB');
+
+  const mailer = createMailer(); // ไม่ได้ตั้งค่า SMTP = 503
+  const sheets = getSheetsClient();
+  if (!sheets) throw new Error('Google Sheets credentials not configured');
+
+  const [customers, config] = await Promise.all([getMasterData(), getConfig()]);
+  const from = { name: process.env.MAIL_FROM_NAME || config.system.insurance_name || 'AutoMail', address: smtpConfig().auth.user };
+  const files = attachments.map(a => ({ filename: a.name, content: a.base64, encoding: 'base64', contentType: a.mimeType }));
+  const attachmentsJson = JSON.stringify(attachments.map(a => ({ name: a.name, mimeType: a.mimeType })));
+  const sent = [];
+  const failed = [];
+
+  // ส่งทีละราย (ไม่ขนาน) ผู้รับไม่เห็นอีเมลของกันและกัน
+  for (const rawId of customerIds) {
+    const id = String(rawId);
+    const c = customers.find(r => r.id === id);
+    if (!c) { failed.push({ id, error: 'ไม่พบลูกค้าใน Master Data' }); continue; }
+    if (c.customerStatus.trim() !== CONTRACTED) { failed.push({ id, error: 'ไม่ใช่ Our Customer (สถานะไม่ใช่ ทำสัญญาแล้ว)' }); continue; }
+    if (c.dataStatus.trim() !== 'Valid') { failed.push({ id, error: `Data_Status ไม่ใช่ Valid (${c.dataStatus || '-'})` }); continue; }
+
+    const vars = { customerName: c.name, policyNo: c.policy, policyExpiry: c.expiry, insuranceType: c.type };
+    const mailSubject = fillPlaceholders(subject, vars);
+    let messageId = '';
+    let error = '';
+    try {
+      const info = await mailer.sendMail({ from, to: c.email, subject: mailSubject, html: fillPlaceholders(html, vars, escapeHtml), attachments: files });
+      messageId = info.messageId || '';
+      sent.push(id);
+    } catch (err) {
+      error = err.message;
+      failed.push({ id, error });
+    }
+
+    // บันทึก Email_Logs ทันทีหลังส่งแต่ละราย (ถ้าระบบล่มกลางทาง รายที่ส่งไปแล้วยังมี log)
+    const timestamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' });
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: SPREADSHEET_ID(),
+      range: 'Email_Logs!A:L',
+      valueInputOption: 'RAW',
+      insertDataOption: 'INSERT_ROWS',
+      requestBody: { values: [[`BCAST-${Date.now()}-${id}`, timestamp, id, c.name, c.email, 'BROADCAST', mailSubject, messageId, error ? 'Failed' : 'Sent', error, '', attachmentsJson]] }
+    });
+  }
+  mailer.close();
+
+  logActivity('BROADCAST', `ส่ง Broadcast "${subject}" สำเร็จ ${sent.length} ราย ล้มเหลว ${failed.length} ราย`, 'Admin');
+  return { sent, failed };
+}
+
 async function quickWhitelistSender(senderEmail, customerName) {
   if (!senderEmail) throw new Error('Sender email is required');
 
@@ -802,6 +921,8 @@ module.exports = {
   addMasterData,
   updateMasterData,
   renewMasterData,
+  contractMasterData,
+  broadcast,
   getEmailLogs,
   getEmailBody,
   addEmailLog,
