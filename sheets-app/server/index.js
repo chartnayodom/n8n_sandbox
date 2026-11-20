@@ -16,6 +16,8 @@ const {
   addMasterData,
   updateMasterData,
   renewMasterData,
+  contractMasterData,
+  broadcast,
   getEmailLogs,
   getEmailBody,
   addEmailLog,
@@ -38,7 +40,7 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '30mb' })); // Broadcast ส่งไฟล์แนบ/รูปเป็น base64 (รวมไม่เกิน 20MB)
 
 // 0. Status check
 app.get('/api/status', (req, res) => {
@@ -187,6 +189,26 @@ app.post('/api/master-data/:id/renew', async (req, res) => {
   } catch (err) {
     console.error('Error renewing customer:', err);
     res.status(400).json({ error: err.message });
+  }
+});
+
+// ทำสัญญาแล้ว (ทางเดียวที่ตั้งสถานะ ทำสัญญาแล้ว ได้) body: { policyNo, expiry: 'yyyy-mm-dd' }
+app.post('/api/master-data/:id/contract', async (req, res) => {
+  try {
+    res.json(await contractMasterData(req.params.id, req.body));
+  } catch (err) {
+    console.error('Error contracting customer:', err);
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Broadcast ถึง Our Customer (Admin + Staff; Viewer ถูกบล็อกโดย middleware) ตอบ { sent, failed }
+app.post('/api/broadcast', async (req, res) => {
+  try {
+    res.json(await broadcast(req.body));
+  } catch (err) {
+    console.error('Error broadcasting:', err.message);
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
