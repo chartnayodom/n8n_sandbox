@@ -739,6 +739,7 @@ async function broadcast({ subject, html, attachments = [], customerIds } = {}) 
   const attachmentsJson = JSON.stringify(attachments.map(a => ({ name: a.name, mimeType: a.mimeType })));
   const sent = [];
   const failed = [];
+  const logRows = [];
 
   // ส่งทีละราย (ไม่ขนาน) ผู้รับไม่เห็นอีเมลของกันและกัน
   for (const rawId of customerIds) {
@@ -762,21 +763,27 @@ async function broadcast({ subject, html, attachments = [], customerIds } = {}) 
     }
 
     // บันทึก Email_Logs ทันทีหลังส่งแต่ละราย (ถ้าระบบล่มกลางทาง รายที่ส่งไปแล้วยังมี log)
-    // เขียน log ไม่ได้ต้องไม่หยุดทั้งรอบ: ถ้า throw ออกไป เจ้าหน้าที่จะเห็นว่าล้มเหลวแล้วกดส่งใหม่ ลูกค้าที่ได้ไปแล้วจะได้ซ้ำ
     const timestamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' });
+    logRows.push([`BCAST-${Date.now()}-${id}`, timestamp, id, c.name, c.email, 'BROADCAST', mailSubject, messageId, error ? 'Failed' : 'Sent', error, '', attachmentsJson]);
+  }
+  mailer.close();
+
+  // เขียน log ครั้งเดียวตอนจบ = 1 write ไม่ว่าส่งกี่ราย (Sheets API จำกัด 60 write/นาที ต่อ Service Account ใช้ร่วมกับ n8n)
+  // เขียนไม่ได้ต้องไม่ throw: เจ้าหน้าที่จะคิดว่าส่งไม่สำเร็จแล้วกดส่งใหม่ ลูกค้าจะได้อีเมลซ้ำ
+  // ponytail: ระบบล่มกลางรอบ = log ของรอบนั้นหาย (อีเมลออกไปแล้ว) ถ้าต้องการกันกรณีนี้ ให้เขียนเป็นชุดทุก N ราย
+  if (logRows.length) {
     try {
       await sheets.spreadsheets.values.append({
         spreadsheetId: SPREADSHEET_ID(),
         range: 'Email_Logs!A:L',
         valueInputOption: 'RAW',
         insertDataOption: 'INSERT_ROWS',
-        requestBody: { values: [[`BCAST-${Date.now()}-${id}`, timestamp, id, c.name, c.email, 'BROADCAST', mailSubject, messageId, error ? 'Failed' : 'Sent', error, '', attachmentsJson]] }
+        requestBody: { values: logRows }
       });
     } catch (logErr) {
-      console.error(`Broadcast: เขียน Email_Logs ของลูกค้า ID ${id} ไม่สำเร็จ:`, logErr.message);
+      console.error(`Broadcast: เขียน Email_Logs ${logRows.length} แถวไม่สำเร็จ:`, logErr.message);
     }
   }
-  mailer.close();
 
   logActivity('BROADCAST', `ส่ง Broadcast "${subject}" สำเร็จ ${sent.length} ราย ล้มเหลว ${failed.length} ราย`, 'Admin');
   return { sent, failed };

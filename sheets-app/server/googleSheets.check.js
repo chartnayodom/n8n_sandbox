@@ -16,9 +16,10 @@ const write = (range, vals) => {
   const row = (rows[rowOf(range) - 2] ||= []);
   vals[0].forEach((v, i) => { row[colOf(range) + i] = v; });
 };
+let appendCalls = 0;
 const values = {
   get: async ({ range }) => ({ data: { values: tabs[tabOf(range)].map(r => [...r]) } }),
-  append: async ({ range, requestBody }) => { tabs[tabOf(range)].push(...requestBody.values); },
+  append: async ({ range, requestBody }) => { appendCalls++; tabs[tabOf(range)].push(...requestBody.values); },
   update: async ({ range, requestBody }) => write(range, requestBody.values),
   batchUpdate: async ({ requestBody }) => requestBody.data.forEach(d => write(d.range, d.values)),
   clear: async ({ range }) => { tabs[tabOf(range)][rowOf(range) - 2] = []; }
@@ -145,7 +146,9 @@ const g = require('./googleSheets');
   await g.addMasterData({ name: 'บริษัท ค', email: 'fail@c.co', expiry: future });
   await g.contractMasterData('3', { policyNo: 'P-3', expiry: future });
   const logsBefore = tabs.Email_Logs.length;
+  const appendsBefore = appendCalls;
   const result = await g.broadcast({ ...body, customerIds: ['1', '2', '3', '99'] });
+  assert.strictEqual(appendCalls - appendsBefore, 1, 'Email_Logs เขียนครั้งเดียวต่อรอบ (โควตา 60 write/นาที)');
   assert.deepStrictEqual(result.sent, ['1']);
   assert.deepStrictEqual(result.failed.map(f => f.id), ['2', '3', '99']);
   assert.match(result.failed[0].error, /Our Customer/);
