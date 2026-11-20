@@ -762,14 +762,19 @@ async function broadcast({ subject, html, attachments = [], customerIds } = {}) 
     }
 
     // บันทึก Email_Logs ทันทีหลังส่งแต่ละราย (ถ้าระบบล่มกลางทาง รายที่ส่งไปแล้วยังมี log)
+    // เขียน log ไม่ได้ต้องไม่หยุดทั้งรอบ: ถ้า throw ออกไป เจ้าหน้าที่จะเห็นว่าล้มเหลวแล้วกดส่งใหม่ ลูกค้าที่ได้ไปแล้วจะได้ซ้ำ
     const timestamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' });
-    await sheets.spreadsheets.values.append({
-      spreadsheetId: SPREADSHEET_ID(),
-      range: 'Email_Logs!A:L',
-      valueInputOption: 'RAW',
-      insertDataOption: 'INSERT_ROWS',
-      requestBody: { values: [[`BCAST-${Date.now()}-${id}`, timestamp, id, c.name, c.email, 'BROADCAST', mailSubject, messageId, error ? 'Failed' : 'Sent', error, '', attachmentsJson]] }
-    });
+    try {
+      await sheets.spreadsheets.values.append({
+        spreadsheetId: SPREADSHEET_ID(),
+        range: 'Email_Logs!A:L',
+        valueInputOption: 'RAW',
+        insertDataOption: 'INSERT_ROWS',
+        requestBody: { values: [[`BCAST-${Date.now()}-${id}`, timestamp, id, c.name, c.email, 'BROADCAST', mailSubject, messageId, error ? 'Failed' : 'Sent', error, '', attachmentsJson]] }
+      });
+    } catch (logErr) {
+      console.error(`Broadcast: เขียน Email_Logs ของลูกค้า ID ${id} ไม่สำเร็จ:`, logErr.message);
+    }
   }
   mailer.close();
 

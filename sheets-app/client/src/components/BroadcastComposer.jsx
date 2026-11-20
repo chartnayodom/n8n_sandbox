@@ -80,7 +80,11 @@ export default function BroadcastComposer({ recipients, templates, api, showToas
     setStep('confirm');
   };
 
+  // กันกดยืนยันซ้ำระหว่างส่ง (กดสองครั้ง = ลูกค้าได้อีเมลสองฉบับ)
+  const [sending, setSending] = useState(false);
   const send = async () => {
+    if (sending) return;
+    setSending(true);
     try {
       const res = await api('/api/broadcast', {
         method: 'POST',
@@ -98,6 +102,8 @@ export default function BroadcastComposer({ recipients, templates, api, showToas
       onSent();
     } catch (err) {
       showToast('เกิดข้อผิดพลาด: ' + err.message, 'error');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -214,7 +220,7 @@ export default function BroadcastComposer({ recipients, templates, api, showToas
           </>)}
           {step === 'confirm' && (<>
             <button type="button" onClick={() => setStep('compose')} className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl font-semibold hover:bg-slate-50 cursor-pointer">กลับไปแก้ไข</button>
-            <button type="button" onClick={send} className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold cursor-pointer">ยืนยันส่ง {recipients.length} ราย</button>
+            <button type="button" onClick={send} disabled={sending} className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 disabled:cursor-wait text-white rounded-xl font-bold cursor-pointer">{sending ? 'กำลังส่ง...' : `ยืนยันส่ง ${recipients.length} ราย`}</button>
           </>)}
           {step === 'result' && (
             <button type="button" onClick={onClose} className="px-4 py-2 bg-slate-900 text-white rounded-xl font-bold cursor-pointer">ปิด</button>
