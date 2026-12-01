@@ -1656,7 +1656,7 @@ export default function App() {
                       <tr key={item.id || idx} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-3.5 pl-5 text-slate-400 font-mono whitespace-nowrap">{customerCode(item) || '-'}</td>
                         <td className="p-3.5 font-bold text-slate-800"><EmailList value={item.email} /></td>
-                        <td className="p-3.5 text-slate-600 whitespace-nowrap">{item.phone || '-'}</td>
+                        <td className="p-3.5 text-slate-600 max-w-[180px] truncate" title={item.phone || ''}>{item.phone || '-'}</td>
                         <td className="p-3.5 text-slate-700">{item.name || item.notes || '-'}</td>
                         <td className="p-3.5 text-slate-600">{item.type || '-'}</td>
                         <td className="p-3.5 text-slate-600">{item.expiry || '-'}</td>

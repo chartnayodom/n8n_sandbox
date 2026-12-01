@@ -13,7 +13,7 @@ export default function ExpiryMonthCards({ customers, todayIso, value, onChange 
   }, [customers, todayIso]);
   const cards = [...expiryMonths(todayIso), { key: 'LATER', label: 'หลังจากนั้น' }];
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="กรองตามเดือนที่หมดอายุ">
+    <div className="shrink-0 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="กรองตามเดือนที่หมดอายุ">
       {cards.map(c => (
         <button
           key={c.key}
