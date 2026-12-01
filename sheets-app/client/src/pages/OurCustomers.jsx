@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CONTRACT_STATUS, expiryMonthKey } from '../lib/customers';
 import ExpiryMonthCards from '../components/ExpiryMonthCards';
 import BroadcastComposer from '../components/BroadcastComposer';
+import EmailList from '../components/EmailList';
 
 // Our Customers (ลูกค้าของฉัน): ลูกค้าที่ Customer Status = ทำสัญญาแล้ว + เลือกหลายรายเพื่อ Broadcast
 export default function OurCustomers({ masterData, todayIso, canEdit, templates, api, showToast, onSent }) {
@@ -17,7 +18,7 @@ export default function OurCustomers({ masterData, todayIso, canEdit, templates,
   const rows = ours.filter(m =>
     (!typeFilter || m.type === typeFilter) &&
     (!month || expiryMonthKey(m.expiry, todayIso) === month) &&
-    (!q || `${m.name} ${m.email} ${m.policy} ${m.phone}`.toLowerCase().includes(q))
+    (!q || [m.customerCode, m.name, m.email, m.policy, m.phone].join(' ').toLowerCase().includes(q))
   );
   const recipients = ours.filter(m => selected.has(m.id));
   const allRowsSelected = rows.length > 0 && rows.every(m => selected.has(m.id));
@@ -62,7 +63,7 @@ export default function OurCustomers({ masterData, todayIso, canEdit, templates,
           aria-label="ค้นหาลูกค้า"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="ค้นหา ชื่อ / อีเมล / เลขกรมธรรม์"
+          placeholder="ค้นหา รหัส / ชื่อ / อีเมล / เลขกรมธรรม์"
           className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white min-w-[220px]"
         />
         <span className="text-slate-500">แสดง {rows.length} จาก {ours.length} ราย{canEdit && ` · เลือกแล้ว ${recipients.length} ราย`}</span>
@@ -80,7 +81,8 @@ export default function OurCustomers({ masterData, todayIso, canEdit, templates,
                   <input type="checkbox" aria-label="เลือกทั้งหมดที่แสดง" checked={allRowsSelected} onChange={toggleAll} className="w-4 h-4 accent-rose-600 cursor-pointer" />
                 </th>
               )}
-              <th className={`p-3.5 ${canEdit ? '' : 'pl-5'}`}>ชื่อลูกค้า</th>
+              <th className={`p-3.5 ${canEdit ? '' : 'pl-5'}`}>รหัสลูกค้า</th>
+              <th className="p-3.5">ชื่อลูกค้า</th>
               <th className="p-3.5">อีเมล</th>
               <th className="p-3.5">ประเภทประกัน</th>
               <th className="p-3.5">เลขที่กรมธรรม์</th>
@@ -96,8 +98,9 @@ export default function OurCustomers({ masterData, todayIso, canEdit, templates,
                     <input type="checkbox" aria-label={`เลือก ${m.name || m.email}`} checked={selected.has(m.id)} onChange={() => toggle(m.id)} className="w-4 h-4 accent-rose-600 cursor-pointer" />
                   </td>
                 )}
-                <td className={`p-3.5 font-bold text-slate-800 ${canEdit ? '' : 'pl-5'}`}>{m.name || '-'}</td>
-                <td className="p-3.5 text-slate-600">{m.email || '-'}</td>
+                <td className={`p-3.5 text-slate-400 font-mono whitespace-nowrap ${canEdit ? '' : 'pl-5'}`}>{m.customerCode || m.id}</td>
+                <td className="p-3.5 font-bold text-slate-800">{m.name || '-'}</td>
+                <td className="p-3.5 text-slate-600"><EmailList value={m.email} /></td>
                 <td className="p-3.5 text-slate-600">{m.type || '-'}</td>
                 <td className="p-3.5 text-slate-600 font-mono">{m.policy || '-'}</td>
                 <td className="p-3.5 text-slate-600">{m.expiry || '-'}</td>
@@ -107,7 +110,7 @@ export default function OurCustomers({ masterData, todayIso, canEdit, templates,
               </tr>
             ))}
             {!rows.length && (
-              <tr><td colSpan={canEdit ? 7 : 6} className="p-6 text-center text-slate-400">ไม่มีลูกค้าที่ตรงกับตัวกรอง</td></tr>
+              <tr><td colSpan={canEdit ? 8 : 7} className="p-6 text-center text-slate-400">ไม่มีลูกค้าที่ตรงกับตัวกรอง</td></tr>
             )}
           </tbody>
         </table>

@@ -34,7 +34,7 @@ export default function ContractModal({ customer, todayIso, api, showToast, onCl
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 md:p-6 border border-slate-200">
         <div className="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
-          <h3 className="font-bold text-sm text-slate-800">ทำสัญญาแล้ว: {customer.name || customer.email}</h3>
+          <h3 className="font-bold text-sm text-slate-800">ทำสัญญาแล้ว: <span className="font-mono text-slate-500">{customer.customerCode || customer.id}</span> {customer.name || customer.email}</h3>
           <button onClick={onClose} aria-label="ปิด" className="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
         </div>
         <form onSubmit={submit} className="space-y-3 text-xs">

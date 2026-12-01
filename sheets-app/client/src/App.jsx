@@ -1,17 +1,39 @@
-import React, { useState, useEffect } from 'react';
-import { CONTRACT_STATUS, toIsoDate, expiryMonthKey } from './lib/customers';
+import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
+import { CONTRACT_STATUS, toIsoDate, expiryMonthKey, splitEmails, emailListError } from './lib/customers';
+import { usePage } from './lib/paging';
 import ExpiryMonthCards from './components/ExpiryMonthCards';
 import ContractModal from './components/ContractModal';
+import Pager from './components/Pager';
+import EmailList from './components/EmailList';
 import ForwardRoutes from './components/ForwardRoutes';
 import OurCustomers from './pages/OurCustomers';
 
 const INSURANCE_TYPES = ['ประกันสุขภาพกลุ่ม', 'ประกันชีวิตกลุ่ม', 'ประกันอุบัติเหตุกลุ่ม'];
-// ต้องตรงกับ CUSTOMER_STATUSES ฝั่ง server และค่าในชีต ('ยังไม่สนใจ' หยุด R2, 'ไม่ติดต่อ / ปิดงาน' หยุดทุกรอบ)
+// ต้องตรงกับ CUSTOMER_STATUSES ฝั่ง server ตามลำดับ (contract 2026-12-01 §4) ; 'ไม่ทำสัญญา' หยุดอีเมลแจ้งเตือนทุกรอบ
 // 'ทำสัญญาแล้ว' ตั้งได้ทางเดียวผ่าน ContractModal (POST /api/master-data/:id/contract) ห้ามส่งผ่าน call-logs
-const CUSTOMER_STATUSES = ['รอดำเนินการ', 'สนใจ / ดำเนินการต่อ', 'นัดหมายติดตาม', 'ยังไม่สนใจ', 'ไม่ติดต่อ / ปิดงาน', CONTRACT_STATUS];
+const DEFAULT_CUSTOMER_STATUS = 'ขอข้อมูล ยังไม่ได้จองงาน';
+const CUSTOMER_STATUSES = [DEFAULT_CUSTOMER_STATUS, 'ขอข้อมูล จองงานแล้ว', 'ข้อมูลไม่ครบ', 'ข้อมูลครบ', 'เข้าพบ งานต่ออายุ', 'ส่ง QT Dummy แล้ว', 'ทำข้อเสนอ', 'พิจารณาข้อเสนอ', 'ไม่ทำสัญญา', CONTRACT_STATUS];
+const CUSTOMER_STATUS_BADGES = {
+  [DEFAULT_CUSTOMER_STATUS]: 'bg-slate-100 text-slate-700',
+  'ขอข้อมูล จองงานแล้ว': 'bg-indigo-100 text-indigo-800',
+  'ข้อมูลไม่ครบ': 'bg-amber-100 text-amber-800',
+  'ข้อมูลครบ': 'bg-teal-100 text-teal-800',
+  'เข้าพบ งานต่ออายุ': 'bg-violet-100 text-violet-800',
+  'ส่ง QT Dummy แล้ว': 'bg-cyan-100 text-cyan-800',
+  'ทำข้อเสนอ': 'bg-rose-100 text-rose-800',
+  'พิจารณาข้อเสนอ': 'bg-emerald-100 text-emerald-800',
+  'ไม่ทำสัญญา': 'bg-red-100 text-red-800',
+  [CONTRACT_STATUS]: 'bg-sky-100 text-sky-800'
+};
+const isClosedStatus = s => s === 'ไม่ทำสัญญา' || (s || '').includes('ปิดงาน'); // หยุดทุกรอบ (ค่าเดิม 'ปิดงาน' ยังนับ)
+const isMailSent = status => ['Sent', 'สำเร็จ'].includes((status || '').trim());
+const DUE_ORDER = { OVERDUE: 0, TODAY: 1, NEVER: 2, LATER: 3, NONE: 4 };
+const customerCode = c => c.customerCode || c.id; // รหัสลูกค้า (Customer_ID) ไม่มี = ใช้ ID
+// ข้อมูลไม่ครบ = ไม่ส่งอีเมลแจ้งเตือน (ระบบตั้งเอง หรือ server แนบ dataIssues มา)
+const isIncomplete = item => item.dataStatus === 'ข้อมูลไม่ครบ' || (item.dataIssues || []).length > 0;
 const PREVIEW_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const PREVIEW_FRAME_TYPES = ['application/pdf', 'text/plain'];
-const CUSTOMER_STATUS_HINTS = { 'ยังไม่สนใจ': ' (หยุดส่งอีเมลรอบ 3 เดือน)', 'ไม่ติดต่อ / ปิดงาน': ' (หยุดส่งอีเมลทุกรอบ)', [CONTRACT_STATUS]: ' (กรอกเลขกรมธรรม์ + วันหมดอายุใหม่)' };
+const CUSTOMER_STATUS_HINTS = { 'ไม่ทำสัญญา': ' (หยุดส่งอีเมลทุกรอบ)', [CONTRACT_STATUS]: ' (กรอกเลขกรมธรรม์ + วันหมดอายุใหม่)' };
 // Session Timeout: ไม่มีการใช้งาน (คลิก/พิมพ์) 2 ชม. = ออกจากระบบ เตือนก่อน 5 นาที ต่ออายุที่ server ไม่เกินทุก 5 นาที
 // เวลาใช้งานล่าสุดเก็บใน localStorage เพื่อให้ทุกแท็บใช้ค่าเดียวกัน (ใช้แท็บไหนก็ไม่ถูกออก)
 const IDLE_MS = 2 * 60 * 60 * 1000;
@@ -203,7 +225,7 @@ export default function App() {
   // Customer Modal (Add & Edit)
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
-  const emptyCustomerForm = { name: '', email: '', phone: '', type: '', policy: '', currentInsurer: '', dataStatus: 'Valid', customerStatus: '', notes: '', expiry: '' };
+  const emptyCustomerForm = { name: '', email: '', phone: '', type: '', policy: '', currentInsurer: '', dataStatus: 'Valid', customerStatus: DEFAULT_CUSTOMER_STATUS, notes: '', expiry: '' };
   const [customerForm, setCustomerForm] = useState(emptyCustomerForm);
   const [masterFilter, setMasterFilter] = useState('ALL'); // ALL | INCOMPLETE | INVALID
   const [expiryMonth, setExpiryMonth] = useState(null); // Expiry Month 'YYYY-MM' | 'LATER' | null (AND กับ masterFilter)
@@ -223,7 +245,7 @@ export default function App() {
   const [callLogs, setCallLogs] = useState([]);
   const [followFilter, setFollowFilter] = useState('ALL'); // ALL | TODAY | OVERDUE | NEVER | R1 | R2
   const [followSelectedId, setFollowSelectedId] = useState(null);
-  const [callForm, setCallForm] = useState({ callResult: 'ติดต่อได้', customerStatus: 'รอดำเนินการ', nextFollowup: '', assignedAgent: '', notes: '' });
+  const [callForm, setCallForm] = useState({ callResult: 'ติดต่อได้', customerStatus: DEFAULT_CUSTOMER_STATUS, nextFollowup: '', assignedAgent: '', notes: '' });
 
   // Template Modal (Add & Edit)
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
@@ -427,12 +449,21 @@ export default function App() {
   // Customer Management (Add/Edit)
   const handleSaveCustomer = async (e) => {
     e.preventDefault();
+    const emailError = emailListError(customerForm.email);
+    if (emailError) {
+      showToast(emailError, 'error');
+      return;
+    }
     try {
       const res = await api(editingCustomer ? `/api/master-data/${editingCustomer.id}` : '/api/master-data', {
         method: editingCustomer ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         // server ไม่รับ 'ทำสัญญาแล้ว' ผ่าน PUT → ตัดฟิลด์ออก (undefined = คงสถานะเดิม, ส่งค่าว่างจะล้างสถานะ)
-        body: JSON.stringify({ ...customerForm, customerStatus: customerForm.customerStatus === CONTRACT_STATUS ? undefined : customerForm.customerStatus })
+        body: JSON.stringify({
+          ...customerForm,
+          email: splitEmails(customerForm.email).join(', '),
+          customerStatus: customerForm.customerStatus === CONTRACT_STATUS ? undefined : customerForm.customerStatus
+        })
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -649,32 +680,37 @@ export default function App() {
   // ติดตามลูกค้า (Flow ขั้นตอน 4-5): คิวโทรหลังส่งอีเมล R1/R2 + บันทึกผลการโทร
   // ==========================================
   const [todayIso] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })); // วันนี้ (เวลาไทย) ณ ตอนเปิดหน้า
-  const isMailSent = status => ['Sent', 'สำเร็จ'].includes((status || '').trim());
-  const DUE_ORDER = { OVERDUE: 0, TODAY: 1, NEVER: 2, LATER: 3, NONE: 4 };
-  // คิวโทร = ลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และยังไม่ปิดงาน เรียง เลยกำหนด → วันนี้ → ยังไม่เคยโทร → นัดล่วงหน้า
-  const followQueue = masterData
-    .filter(m => (isMailSent(m.mailR1Status) || isMailSent(m.mailR2Status)) && !(m.customerStatus || '').includes('ปิดงาน'))
-    .map(m => {
-      const next = toIsoDate(m.nextFollowup);
-      const calls = callLogs.filter(c => c.customerId === m.id);
-      const due = !next ? (calls.length ? 'NONE' : 'NEVER') : next < todayIso ? 'OVERDUE' : next === todayIso ? 'TODAY' : 'LATER';
-      const round = isMailSent(m.mailR2Status) ? 'R2' : 'R1';
-      const mailDate = round === 'R2' ? m.mailR2Date : m.mailR1Date;
-      return { ...m, next, due, calls, round, lastMail: `${round} ส่งแล้ว${mailDate ? ` · ${mailDate}` : ''}` };
-    })
-    .sort((a, b) => DUE_ORDER[a.due] - DUE_ORDER[b.due] || (a.next || '').localeCompare(b.next || ''));
+  // คิวโทร = ลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และสถานะยังไม่ใช่ ไม่ทำสัญญา เรียง เลยกำหนด → วันนี้ → ยังไม่เคยโทร → นัดล่วงหน้า
+  // คำนวณใหม่เฉพาะเมื่อข้อมูลเปลี่ยน (~10,000 แถว) ไม่ใช่ทุกครั้งที่พิมพ์ค้นหา
+  const followQueue = useMemo(() => {
+    const callsById = {};
+    callLogs.forEach(c => { (callsById[c.customerId] = callsById[c.customerId] || []).push(c); });
+    return masterData
+      .filter(m => (isMailSent(m.mailR1Status) || isMailSent(m.mailR2Status)) && !isClosedStatus(m.customerStatus))
+      .map(m => {
+        const next = toIsoDate(m.nextFollowup);
+        const calls = callsById[m.id] || [];
+        const due = !next ? (calls.length ? 'NONE' : 'NEVER') : next < todayIso ? 'OVERDUE' : next === todayIso ? 'TODAY' : 'LATER';
+        const round = isMailSent(m.mailR2Status) ? 'R2' : 'R1';
+        const mailDate = round === 'R2' ? m.mailR2Date : m.mailR1Date;
+        return { ...m, next, due, calls, round, lastMail: `${round} ส่งแล้ว${mailDate ? ` · ${mailDate}` : ''}` };
+      })
+      .sort((a, b) => DUE_ORDER[a.due] - DUE_ORDER[b.due] || (a.next || '').localeCompare(b.next || ''));
+  }, [masterData, callLogs, todayIso]);
   const followCounts = {
     ALL: followQueue.length,
     TODAY: followQueue.filter(f => f.due === 'TODAY').length,
     OVERDUE: followQueue.filter(f => f.due === 'OVERDUE').length,
     NEVER: followQueue.filter(f => f.due === 'NEVER').length
   };
-  const followRows = followQueue.filter(f => {
-    const q = searchQuery.toLowerCase();
-    if (q && !`${f.name} ${f.phone} ${f.email}`.toLowerCase().includes(q)) return false;
+  const deferredSearch = useDeferredValue(searchQuery.trim().toLowerCase()); // พิมพ์ลื่น ไม่รอกรองตารางใหญ่
+  const followRows = useMemo(() => followQueue.filter(f => {
+    const q = deferredSearch;
+    if (q && ![f.customerCode, f.name, f.phone, f.email].join(' ').toLowerCase().includes(q)) return false;
     if (followFilter === 'R1' || followFilter === 'R2') return f.round === followFilter;
     return followFilter === 'ALL' || f.due === followFilter;
-  });
+  }), [followQueue, deferredSearch, followFilter]);
+  const followPage = usePage(followRows, `${followFilter}|${deferredSearch}`);
   const followSelected = followQueue.find(f => f.id === followSelectedId) || null;
   const hideWhenPanel = followSelected ? 'min-[1200px]:max-2xl:hidden' : '';
   // ประวัติลูกค้า = การโทร + อีเมลที่เกี่ยวกับลูกค้ารายนี้ เรียงล่าสุดก่อน
@@ -688,19 +724,12 @@ export default function App() {
           detail: [c.agentName, c.nextAppointment ? `นัด ${c.nextAppointment}` : '', c.notes].filter(Boolean).join(' · ')
         })),
         ...emails
-          .filter(e => e.customerId === followSelected.id || (e.recipientEmail || '').toLowerCase() === (followSelected.email || '').toLowerCase())
+          .filter(e => e.customerId === followSelected.id || splitEmails(e.recipientEmail).some(x => splitEmails(followSelected.email).some(y => y.toLowerCase() === x.toLowerCase())))
           .map(e => ({ key: e.id, time: e.timestamp, kind: 'mail', title: `อีเมล: ${e.mailRound || e.subject} (${e.status || '-'})`, detail: e.subject }))
       ].sort((a, b) => String(b.time).localeCompare(String(a.time)))
     : [];
-  const customerStatusBadge = status => {
-    const s = status || '';
-    if (s === CONTRACT_STATUS) return 'bg-sky-100 text-sky-800';
-    if (s.includes('ปิดงาน')) return 'bg-red-100 text-red-800';
-    if (s.includes('ไม่สนใจ')) return 'bg-orange-100 text-orange-800';
-    if (s.includes('นัดหมาย')) return 'bg-rose-100 text-rose-800';
-    if (s.includes('สนใจ')) return 'bg-emerald-100 text-emerald-800';
-    return 'bg-slate-100 text-slate-700';
-  };
+  const customerStatusBadge = status => CUSTOMER_STATUS_BADGES[status]
+    || (isClosedStatus(status) ? 'bg-red-100 text-red-800' : (status || '').includes('ไม่สนใจ') ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-700');
   const dueLabel = f =>
     f.due === 'OVERDUE' ? { text: `เลยกำหนด ${f.next}`, cls: 'bg-red-100 text-red-800' }
     : f.due === 'TODAY' ? { text: 'วันนี้', cls: 'bg-amber-100 text-amber-800' }
@@ -712,7 +741,7 @@ export default function App() {
     setFollowSelectedId(f.id);
     setCallForm({
       callResult: 'ติดต่อได้',
-      customerStatus: f.customerStatus || 'รอดำเนินการ',
+      customerStatus: f.customerStatus || '',
       nextFollowup: '',
       assignedAgent: f.assignedAgent || currentUser?.name || '',
       notes: ''
@@ -742,19 +771,24 @@ export default function App() {
     }
   };
 
-  const masterEmailSet = new Set(masterData.map(m => (m.email || '').trim().toLowerCase()));
+  const masterEmailSet = useMemo(() => new Set(masterData.flatMap(m => splitEmails(m.email).map(e => e.toLowerCase()))), [masterData]);
   const isForwarded = status => ['Sent', 'Forwarded', 'Manually Forwarded'].includes(status);
   // Needs Review = อีเมลขาเข้าที่ไม่ผ่านเงื่อนไขส่งต่ออัตโนมัติ (ผู้ส่งไม่อยู่ใน Master Data หรือไม่ใช่การตอบกลับและหัวข้อไม่มี prefix)
   // ออกจากรายการเมื่อเจ้าหน้าที่ส่งต่อเอง (Manually Forwarded) หรือปิดรายการ (Closed)
   const isNeedsReview = item => item.status === 'Needs Review';
   const inMaster = email => masterEmailSet.has((email || '').trim().toLowerCase());
   const dataProblems = item => item.reviewReason || (item.dataIssues || []).join(', ');
-  const isIncomplete = item => item.dataStatus === 'ข้อมูลไม่ครบ' || (item.dataIssues || []).length > 0;
   const dataBadge = item => (isIncomplete(item) ? 'badge-review' : item.dataStatus === 'Invalid' ? 'badge-failed' : 'badge-sent');
-  const filteredMaster = masterData.filter(item =>
+  const masterCounts = useMemo(() => ({
+    INCOMPLETE: masterData.filter(isIncomplete).length,
+    INVALID: masterData.filter(m => m.dataStatus === 'Invalid').length
+  }), [masterData]);
+  const filteredMaster = useMemo(() => masterData.filter(item =>
     (masterFilter === 'INCOMPLETE' ? isIncomplete(item) : masterFilter === 'INVALID' ? item.dataStatus === 'Invalid' : true) &&
-    (!expiryMonth || expiryMonthKey(item.expiry, todayIso) === expiryMonth)
-  );
+    (!expiryMonth || expiryMonthKey(item.expiry, todayIso) === expiryMonth) &&
+    (!deferredSearch || [item.customerCode, item.name, item.email, item.phone, item.policy, item.notes].join(' ').toLowerCase().includes(deferredSearch))
+  ), [masterData, masterFilter, expiryMonth, todayIso, deferredSearch]);
+  const masterPage = usePage(filteredMaster, `${masterFilter}|${expiryMonth}|${deferredSearch}`);
   const isPendingStatus = status => status === 'Pending' || status === 'Failed'; // ค้างส่ง / รอ Retry
 
   // Filter Emails
@@ -1585,8 +1619,8 @@ export default function App() {
               <div className="flex flex-wrap gap-2 text-xs">
                 {[
                   ['ALL', `ทั้งหมด (${masterData.length})`],
-                  ['INCOMPLETE', `ข้อมูลไม่ครบ (${masterData.filter(isIncomplete).length})`],
-                  ['INVALID', `Invalid (${masterData.filter(m => m.dataStatus === 'Invalid').length})`]
+                  ['INCOMPLETE', `ข้อมูลไม่ครบ (${masterCounts.INCOMPLETE})`],
+                  ['INVALID', `Invalid (${masterCounts.INVALID})`]
                 ].map(([key, label]) => (
                   <button
                     key={key}
@@ -1601,11 +1635,12 @@ export default function App() {
                 )}
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-auto min-h-0 lg:min-h-[200px]">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col min-h-0 lg:min-h-[200px]">
+                <div className="overflow-auto min-h-0">
                 <table className="w-full text-left text-xs min-w-[720px]">
                   <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                     <tr>
-                      <th className="p-3.5 pl-5">No.</th>
+                      <th className="p-3.5 pl-5">รหัสลูกค้า</th>
                       <th className="p-3.5">อีเมล (Whitelist)</th>
                       <th className="p-3.5">เบอร์โทร</th>
                       <th className="p-3.5">ชื่อ / หมายเหตุ</th>
@@ -1617,10 +1652,10 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredMaster.map((item, idx) => (
+                    {masterPage.rows.map((item, idx) => (
                       <tr key={item.id || idx} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="p-3.5 pl-5 text-slate-400 font-mono">{item.id || idx + 1}</td>
-                        <td className="p-3.5 font-bold text-slate-800">{item.email}</td>
+                        <td className="p-3.5 pl-5 text-slate-400 font-mono whitespace-nowrap">{customerCode(item) || '-'}</td>
+                        <td className="p-3.5 font-bold text-slate-800"><EmailList value={item.email} /></td>
                         <td className="p-3.5 text-slate-600 whitespace-nowrap">{item.phone || '-'}</td>
                         <td className="p-3.5 text-slate-700">{item.name || item.notes || '-'}</td>
                         <td className="p-3.5 text-slate-600">{item.type || '-'}</td>
@@ -1631,7 +1666,11 @@ export default function App() {
                           </span>
                           {isIncomplete(item) && <div className="text-[11px] text-amber-700">{dataProblems(item)}</div>}
                         </td>
-                        <td className="p-3.5 text-center text-slate-700">{item.customerStatus || '-'}</td>
+                        <td className="p-3.5 text-center">
+                          {item.customerStatus
+                            ? <span className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] whitespace-nowrap ${customerStatusBadge(item.customerStatus)}`}>{item.customerStatus}</span>
+                            : <span className="text-slate-400">-</span>}
+                        </td>
                         <td className="p-3.5 text-right pr-5 whitespace-nowrap">
                           {canEdit && (<>
                           <button
@@ -1676,8 +1715,13 @@ export default function App() {
                         </td>
                       </tr>
                     ))}
+                    {!masterPage.total && (
+                      <tr><td colSpan={9} className="p-6 text-center text-slate-400">ไม่มีลูกค้าที่ตรงกับตัวกรอง</td></tr>
+                    )}
                   </tbody>
                 </table>
+                </div>
+                <Pager {...masterPage} />
               </div>
             </div>
           )}
@@ -1760,18 +1804,18 @@ export default function App() {
                         {followRows.length === 0 && (
                           <tr><td colSpan={7} className="p-6 text-center text-slate-400">ไม่มีลูกค้าในคิวนี้</td></tr>
                         )}
-                        {followRows.map(f => {
+                        {followPage.rows.map(f => {
                           const due = dueLabel(f);
                           return (
                             <tr key={f.id} className={followSelectedId === f.id ? 'bg-rose-50/70' : 'hover:bg-slate-50/80'}>
                               <td className="p-3.5 pl-5 min-w-[150px]">
-                                <div className="font-bold text-slate-800">{f.name || f.email}</div>
-                                <div className="text-[11px] text-slate-500">{f.type || '-'}</div>
+                                <div className="font-bold text-slate-800">{f.name || <EmailList value={f.email} />}</div>
+                                <div className="text-[11px] text-slate-500"><span className="font-mono">{customerCode(f)}</span> · {f.type || '-'}</div>
                               </td>
                               <td className={`p-3.5 whitespace-nowrap ${hideWhenPanel}`}>{f.phone || '-'}</td>
                               <td className={`p-3.5 whitespace-nowrap ${hideWhenPanel}`}>{f.lastMail}</td>
                               <td className={`p-3.5 whitespace-nowrap ${hideWhenPanel}`}>{f.expiry || '-'}</td>
-                              <td className="p-3.5"><span className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] whitespace-nowrap ${customerStatusBadge(f.customerStatus)}`}>{f.customerStatus || 'รอดำเนินการ'}</span></td>
+                              <td className="p-3.5"><span className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] whitespace-nowrap ${customerStatusBadge(f.customerStatus)}`}>{f.customerStatus || '-'}</span></td>
                               <td className="p-3.5 whitespace-nowrap"><span className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${due.cls}`}>{due.text}</span></td>
                               <td className="p-3.5 pr-5 text-right">
                                 {canEdit && <button
@@ -1787,7 +1831,8 @@ export default function App() {
                       </tbody>
                     </table>
                   </div>
-                  <p className="px-4 py-3 border-t border-slate-200 text-[11px] text-slate-500">แสดงลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และสถานะยังไม่ใช่ "ไม่ติดต่อ / ปิดงาน" เรียง เลยกำหนด → วันนี้ → ยังไม่เคยโทร → นัดล่วงหน้า</p>
+                  <Pager {...followPage} />
+                  <p className="px-4 py-3 border-t border-slate-200 text-[11px] text-slate-500">แสดงลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และสถานะยังไม่ใช่ "ไม่ทำสัญญา" เรียง เลยกำหนด → วันนี้ → ยังไม่เคยโทร → นัดล่วงหน้า</p>
                 </div>
 
                 {followSelected && (
@@ -1796,7 +1841,7 @@ export default function App() {
                       <div className="min-w-0">
                         <div className="text-[11px] text-slate-500">บันทึกการโทร</div>
                         <div className="text-base font-bold text-slate-800">{followSelected.name || followSelected.email}</div>
-                        <div className="text-xs text-slate-600">{followSelected.phone || 'ไม่มีเบอร์โทร'} · {followSelected.policy || '-'} · หมดอายุ {followSelected.expiry || '-'}</div>
+                        <div className="text-xs text-slate-600"><span className="font-mono">{customerCode(followSelected)}</span> · {followSelected.phone || 'ไม่มีเบอร์โทร'} · {followSelected.policy || '-'} · หมดอายุ {followSelected.expiry || '-'}</div>
                       </div>
                       <button onClick={() => setFollowSelectedId(null)} aria-label="ปิดแผงบันทึกการโทร" className="w-8 h-8 rounded-lg border border-slate-200 text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
                     </div>
@@ -1828,6 +1873,7 @@ export default function App() {
                             : setCallForm({ ...callForm, customerStatus: e.target.value }))}
                           className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500"
                         >
+                          {!callForm.customerStatus && <option value="">— ยังไม่ระบุ —</option>}
                           {CUSTOMER_STATUSES.map(st => (
                             <option key={st} value={st}>{st}{CUSTOMER_STATUS_HINTS[st] || ''}</option>
                           ))}
@@ -2346,7 +2392,7 @@ export default function App() {
           <div className="bg-white rounded-3xl shadow-2xl max-w-md md:max-w-2xl w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 md:p-6 border border-slate-200">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
               <h3 className="font-bold text-sm text-slate-800">
-                {editingCustomer ? 'แก้ไขข้อมูลลูกค้า Master Data' : 'เพิ่มลูกค้าใหม่ลง Master Data'}
+                {editingCustomer ? `แก้ไขข้อมูลลูกค้า ${customerCode(editingCustomer)}` : 'เพิ่มลูกค้าใหม่ลง Master Data (ระบบออกรหัสลูกค้าให้อัตโนมัติ)'}
               </h3>
               <button onClick={() => setIsCustomerModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
             </div>
@@ -2367,13 +2413,17 @@ export default function App() {
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">อีเมล Whitelist *</label>
                 <input
-                  type="email"
+                  type="text"
+                  inputMode="email"
                   required
                   value={customerForm.email}
                   onChange={(e) => setCustomerForm({ ...customerForm, email: e.target.value })}
-                  placeholder="customer@example.com"
+                  placeholder="a@example.com, b@example.com"
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500"
                 />
+                {customerForm.email && emailListError(customerForm.email)
+                  ? <span className="text-[11px] text-red-600 mt-1 block">{emailListError(customerForm.email)}</span>
+                  : <span className="text-[11px] text-slate-400 mt-1 block">หลายอีเมลให้คั่นด้วย ", " (จุลภาค + เว้นวรรค) เช่น a@x.com, b@y.com ระบบส่งฉบับเดียวถึงทุกอีเมล</span>}
               </div>
 
               <div>
