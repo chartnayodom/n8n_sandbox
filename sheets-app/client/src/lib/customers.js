@@ -31,3 +31,14 @@ export const expiryMonthKey = (expiry, todayIso) => {
   const [ty, tm] = todayIso.split('-').map(Number);
   return y * 12 + m - (ty * 12 + tm) >= 12 ? 'LATER' : iso.slice(0, 7);
 };
+
+// Contact Email หลายอีเมล: รูปแบบมาตรฐาน 'a@x.com, b@y.com' → split(',') → trim → ตัดค่าว่าง (contract 2026-12-01 §3)
+export const splitEmails = value => String(value || '').split(',').map(e => e.trim()).filter(Boolean);
+const EMAIL_RE = /^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/;
+// '' = ถูกต้อง, อื่น ๆ = ข้อความแจ้งผู้ใช้
+export const emailListError = value => {
+  const list = splitEmails(value);
+  if (!list.length) return 'กรุณากรอกอีเมล';
+  const bad = list.find(e => !EMAIL_RE.test(e));
+  return bad ? `อีเมล "${bad}" ไม่ถูกต้อง (หลายอีเมลให้คั่นด้วย ", " เช่น a@x.com, b@y.com)` : '';
+};

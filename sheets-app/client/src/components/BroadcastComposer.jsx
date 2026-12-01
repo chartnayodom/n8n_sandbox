@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { splitEmails } from '../lib/customers';
 
 const MAX_BYTES = 20 * 1024 * 1024; // ขนาดรวมรูป + ไฟล์แนบ ตามที่ server ตรวจ (413)
 const PLACEHOLDERS = ['{{customerName}}', '{{policyNo}}', '{{policyExpiry}}', '{{insuranceType}}'];
@@ -25,6 +26,7 @@ export default function BroadcastComposer({ recipients, templates, api, showToas
   const [attachments, setAttachments] = useState([]);
   const [result, setResult] = useState(null);
   const first = recipients[0];
+  const emailCount = recipients.reduce((n, r) => n + splitEmails(r.email).length, 0); // รายที่มีหลายอีเมล = ฉบับเดียวถึงทุกอีเมล
   const totalBytes = Math.ceil((html.length + attachments.reduce((s, a) => s + a.base64.length, 0)) * 3 / 4);
 
   // ปุ่ม toolbar / input สี / prompt ทำให้ editor เสีย selection → จำ range ไว้แล้วคืนก่อนสั่ง execCommand
@@ -185,6 +187,7 @@ export default function BroadcastComposer({ recipients, templates, api, showToas
 
           <div className="min-w-0 flex flex-col gap-2">
             <div className="font-semibold text-slate-700">ตัวอย่างสำหรับ {first.name || first.email}</div>
+            <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl break-all"><span className="text-slate-400">ถึง:</span> {splitEmails(first.email).join(', ') || '-'}</div>
             <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"><span className="text-slate-400">หัวข้อ:</span> {fill(subject, first, false)}</div>
             <iframe
               title="ตัวอย่างอีเมล"
@@ -198,7 +201,7 @@ export default function BroadcastComposer({ recipients, templates, api, showToas
         {step === 'confirm' && (
           <div className="p-6 text-sm space-y-2">
             <p>ยืนยันส่งอีเมล <strong>"{subject}"</strong> ถึงลูกค้า <strong>{recipients.length} ราย</strong> (ส่งแยกทีละราย ผู้รับไม่เห็นอีเมลของกันและกัน)</p>
-            <p className="text-xs text-slate-500">ไฟล์แนบ {attachments.length} ไฟล์ · ขนาดรวม ~{(totalBytes / 1048576).toFixed(1)} MB · ลูกค้าที่ข้อมูลไม่ Valid จะไม่ถูกส่งและแสดงในรายการล้มเหลว</p>
+            <p className="text-xs text-slate-500">รวม {emailCount} อีเมล (ลูกค้าที่มีหลายอีเมลได้รับฉบับเดียวถึงทุกอีเมลของรายนั้น) · ไฟล์แนบ {attachments.length} ไฟล์ · ขนาดรวม ~{(totalBytes / 1048576).toFixed(1)} MB · ลูกค้าที่ข้อมูลไม่ Valid จะไม่ถูกส่งและแสดงในรายการล้มเหลว</p>
           </div>
         )}
 

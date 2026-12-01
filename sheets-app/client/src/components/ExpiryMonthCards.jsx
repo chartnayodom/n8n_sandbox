@@ -1,12 +1,16 @@
+import { useMemo } from 'react';
 import { expiryMonths, expiryMonthKey } from '../lib/customers';
 
 // การ์ด Expiry Month 12 ใบ + หลังจากนั้น: นับจาก customers ที่ส่งมา (หมดอายุหลังวันนี้), กดการ์ดเดิมซ้ำ = ยกเลิกตัวกรอง
 export default function ExpiryMonthCards({ customers, todayIso, value, onChange }) {
-  const counts = {};
-  customers.forEach(c => {
-    const k = expiryMonthKey(c.expiry, todayIso);
-    if (k) counts[k] = (counts[k] || 0) + 1;
-  });
+  const counts = useMemo(() => {
+    const n = {};
+    customers.forEach(c => {
+      const k = expiryMonthKey(c.expiry, todayIso);
+      if (k) n[k] = (n[k] || 0) + 1;
+    });
+    return n;
+  }, [customers, todayIso]);
   const cards = [...expiryMonths(todayIso), { key: 'LATER', label: 'หลังจากนั้น' }];
   return (
     <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="กรองตามเดือนที่หมดอายุ">
