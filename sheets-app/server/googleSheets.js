@@ -225,9 +225,17 @@ function isReadableDate(value) {
   return mo >= 1 && mo <= 12 && d >= 1 && d <= 31;
 }
 
+// Contact Email หลายอีเมล: รูปแบบมาตรฐาน "a@x.com, b@y.com" แยกด้วย split(',') → trim → ตัดค่าว่าง
+// ค่าใดมีช่องว่างหรือ ; อยู่ข้างใน = ไม่ถูกต้อง (ผู้ใช้คั่นผิด)
+const EMAIL_RE = /^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/;
+const splitEmails = value => String(value || '').split(',').map(e => e.trim()).filter(Boolean);
+const emailsValid = value => splitEmails(value).length > 0 && splitEmails(value).every(e => EMAIL_RE.test(e));
+// ถูกต้องทุกค่า → เขียนเป็นรูปแบบมาตรฐาน ไม่ถูกต้อง → คงค่าที่กรอก (trim) ให้ Review_Reason บอกเหตุผล
+const normalizeEmails = value => (emailsValid(value) ? splitEmails(value).join(', ') : String(value || '').trim());
+
 function dataIssues({ email, expiry }) {
   const issues = [];
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim())) issues.push('อีเมลไม่ถูกต้อง');
+  if (!emailsValid(email)) issues.push('อีเมลไม่ถูกต้อง (หลายอีเมลต้องคั่นด้วย ", ")');
   if (!String(expiry || '').trim()) issues.push('ไม่มีวันหมดอายุ');
   else if (!isReadableDate(expiry)) issues.push('รูปแบบวันหมดอายุไม่ถูกต้อง');
   return issues;
@@ -239,96 +247,139 @@ function resolveDataStatus(chosen, issues) {
   return [chosen === 'Invalid' ? 'Invalid' : 'Valid', ''];
 }
 
-async function getMasterData() {
+// ---- แท็บลูกค้า: อ่าน/เขียนตามชื่อหัวคอลัมน์แถว 1 เท่านั้น (คอลัมน์อื่นเป็นของฝั่งธุรกิจ ห้ามเขียนทับ) ----
+const MASTER_TAB = 'Integrated_Master_Data_Real';
+// ฟิลด์ใน API → ชื่อหัวคอลัมน์ในชีต
+const MASTER_FIELDS = {
+  id: 'ID',
+  customerCode: 'Customer_ID', // รหัสแสดงผล CUS-ปี-ลำดับ (คีย์ภายในยังเป็น ID)
+  name: 'Customer_Name',
+  email: 'Email',
+  phone: 'Phone',
+  type: 'Insurance_Type',
+  policy: 'Policy_No',
+  expiry: 'Expiry_Date',
+  dataStatus: 'Data_Status',
+  reviewReason: 'Review_Reason',
+  mailR1Status: 'Mail_R1_Status',
+  mailR1Date: 'Mail_R1_Date',
+  mailR2Status: 'Mail_R2_Status',
+  mailR2Date: 'Mail_R2_Date',
+  customerStatus: 'Customer_Status',
+  nextFollowup: 'Next_Followup_Date',
+  assignedAgent: 'Assigned_Agent',
+  notes: 'Notes',
+  currentInsurer: 'Current_Insurer' // บริษัทประกันปัจจุบันของลูกค้า (อ้างอิงเท่านั้น ไม่มีผลกับปลายทางการส่งต่อ)
+};
+// index 0 → A, 25 → Z, 26 → AA
+const colLetter = i => (i >= 26 ? colLetter(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
+
+// อ่านทั้งแท็บในคำขอเดียว (ชีตนี้ช้า ~4 วินาทีต่อคำขอ ไม่ว่าจะอ่านมากหรือน้อย) แถว 1 = หัวคอลัมน์
+// ข้ามแถวที่ ID ไม่ใช่จำนวนเต็มบวก (แถวหัวไทย, แถวว่าง)
+async function readMaster() {
   const sheets = getSheetsClient();
   if (!sheets) throw new Error('Google Sheets credentials not configured');
 
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId: SPREADSHEET_ID(),
-    range: 'Master_Data!A2:R'
-  });
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID(), range: MASTER_TAB });
+  const [headRow = [], ...dataRows] = res.data.values || [];
+  const header = headRow.map(h => String(h).trim());
+  const col = {};
+  for (const [field, name] of Object.entries(MASTER_FIELDS)) {
+    col[field] = header.indexOf(name);
+    if (col[field] < 0) throw new Error(`แท็บ ${MASTER_TAB} ไม่มีคอลัมน์ ${name} ในแถวหัวตาราง`);
+  }
 
-  const rows = res.data.values || [];
-  return rows.map((r, idx) => ({
-    id: r[0] || String(idx + 1),
-    name: r[1] || '',
-    email: r[2] || '',
-    phone: r[3] || '',
-    type: r[4] || '',
-    policy: r[5] || '',
-    expiry: r[6] || '',
-    dataStatus: r[7] || '',
-    reviewReason: r[8] || '',
-    mailR1Status: r[9] || '',
-    mailR1Date: r[10] || '',
-    mailR2Status: r[11] || '',
-    mailR2Date: r[12] || '',
-    customerStatus: r[13] || '',
-    nextFollowup: r[14] || '',
-    assignedAgent: r[15] || '',
-    notes: r[16] || '',
-    currentInsurer: r[17] || '', // R: บริษัทประกันปัจจุบันของลูกค้า (อ้างอิงเท่านั้น ไม่มีผลกับปลายทางการส่งต่อ)
-    dataIssues: dataIssues({ email: r[2], expiry: r[6] }), // ตรวจตอนอ่านด้วย เผื่อมีการแก้ในชีตโดยตรง
-    _rowIndex: idx + 2
-  }));
+  const rows = [];
+  dataRows.forEach((r, idx) => {
+    if (!/^[1-9]\d*$/.test(String(r[col.id] || '').trim())) return;
+    const item = {};
+    for (const field of Object.keys(MASTER_FIELDS)) item[field] = String(r[col[field]] ?? '');
+    item.id = item.id.trim();
+    item.dataIssues = dataIssues(item); // ตรวจตอนอ่านด้วย เผื่อมีการแก้ในชีตโดยตรง
+    item._rowIndex = idx + 2;
+    rows.push(item);
+  });
+  return { sheets, header, col, rows };
+}
+
+// เขียนเฉพาะเซลล์ของฟิลด์ที่ระบุ (หนึ่ง range ต่อเซลล์) ใน batchUpdate เดียว ไม่เขียนทั้งแถว
+// writes = [{ rowIndex, fields: { mailR2Status: 'Skipped', ... } }]
+async function writeMasterCells({ sheets, col }, writes, valueInputOption = 'USER_ENTERED') {
+  const data = writes.flatMap(({ rowIndex, fields }) =>
+    Object.entries(fields).map(([field, v]) => ({ range: `${MASTER_TAB}!${colLetter(col[field])}${rowIndex}`, values: [[v]] })));
+  if (!data.length) return;
+  await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: SPREADSHEET_ID(), requestBody: { valueInputOption, data } });
+}
+
+async function getMasterData() {
+  return (await readMaster()).rows;
+}
+
+// Customer_ID ใหม่ = CUS-<ปี ค.ศ. เวลาไทย>-<เลขท้ายที่มากที่สุดของทุก Customer_ID + 1 (6 หลัก)>
+function nextCustomerCode(rows) {
+  const maxSeq = Math.max(0, ...rows.map(r => Number((r.customerCode.match(/(\d+)\s*$/) || [])[1]) || 0));
+  const year = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }).slice(0, 4);
+  return `CUS-${year}-${String(maxSeq + 1).padStart(6, '0')}`;
 }
 
 async function addMasterData(item) {
-  const sheets = getSheetsClient();
-  if (!sheets) throw new Error('Google Sheets credentials not configured');
-
   if (!item.email) throw new Error('กรุณาระบุอีเมล');
-  const currentRows = await getMasterData();
+  const master = await readMaster();
+  const currentRows = master.rows;
   assertEmailUnique(currentRows, item.email);
-  const nextId = String(currentRows.length + 1);
-  const [dataStatus, reviewReason] = resolveDataStatus(item.dataStatus, dataIssues(item));
+  const email = normalizeEmails(item.email);
+  const [dataStatus, reviewReason] = resolveDataStatus(item.dataStatus, dataIssues({ email, expiry: item.expiry }));
 
   // เขียนเฉพาะค่าที่ผู้ใช้กรอก ช่องที่ไม่ได้กรอกเป็นค่าว่าง (ไม่เติมค่าแทน เพราะ n8n ใช้ชีตนี้ส่งอีเมลจริง)
-  const newRow = [
-    item.id || nextId,
-    item.name || '',
-    item.email,
-    item.phone || '',
-    item.type || '',
-    item.policy || '',
-    item.expiry || '',
+  // ID = ID มากสุด + 1, Customer_ID ระบบออกให้ (ไม่รับจาก client)
+  const created = {
+    id: String(Math.max(0, ...currentRows.map(r => Number(r.id))) + 1),
+    customerCode: nextCustomerCode(currentRows),
+    name: item.name || '',
+    email,
+    phone: item.phone || '',
+    type: item.type || '',
+    policy: item.policy || '',
+    expiry: item.expiry || '',
     dataStatus,
     reviewReason,
-    item.mailR1Status || '',
-    item.mailR1Date || '',
-    item.mailR2Status || '',
-    item.mailR2Date || '',
-    item.customerStatus || '',
-    item.nextFollowup || '',
-    item.assignedAgent || '',
-    item.notes || '',
-    item.currentInsurer || ''
-  ];
+    mailR1Status: item.mailR1Status || '',
+    mailR1Date: item.mailR1Date || '',
+    mailR2Status: item.mailR2Status || '',
+    mailR2Date: item.mailR2Date || '',
+    customerStatus: item.customerStatus || '',
+    nextFollowup: item.nextFollowup || '',
+    assignedAgent: item.assignedAgent || '',
+    notes: item.notes || '',
+    currentInsurer: item.currentInsurer || ''
+  };
+  // แถวใหม่กว้างเท่าหัวตาราง คอลัมน์ที่ระบบไม่รู้จัก (ของฝั่งธุรกิจ) เว้นว่าง
+  const fieldAt = Object.fromEntries(Object.entries(master.col).map(([f, i]) => [i, f]));
+  const newRow = master.header.map((_, i) => (fieldAt[i] ? created[fieldAt[i]] : ''));
 
-  await sheets.spreadsheets.values.append({
+  await master.sheets.spreadsheets.values.append({
     spreadsheetId: SPREADSHEET_ID(),
-    range: 'Master_Data!A:R',
+    range: `${MASTER_TAB}!A:${colLetter(master.header.length - 1)}`,
     valueInputOption: 'USER_ENTERED',
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [newRow] }
   });
 
-  logActivity('MASTER_DATA_ADD', `เพิ่มลูกค้า ${item.name} (${item.email}) เข้า Master Data`, 'Admin');
-  return { success: true, item: newRow };
+  logActivity('MASTER_DATA_ADD', `เพิ่มลูกค้า ${item.name} (${email}) เข้า Master Data`, 'Admin');
+  return { success: true, item: { ...created, dataIssues: dataIssues(created) } };
 }
 
-// 1 Customer = 1 บริษัท: อีเมลห้ามซ้ำกับแถวอื่น
+// 1 Customer = 1 บริษัท: อีเมลแต่ละรายการห้ามซ้ำกับอีเมลใดของแถวอื่น (ไม่สนตัวพิมพ์)
 function assertEmailUnique(rows, email, exceptId) {
-  const e = email.trim().toLowerCase();
-  const dup = rows.find(r => r.id !== exceptId && r.email.trim().toLowerCase() === e);
-  if (dup) throw new Error(`อีเมล ${email} มีอยู่แล้วใน Master Data (ID ${dup.id})`);
+  for (const e of splitEmails(email).map(x => x.toLowerCase())) {
+    const dup = rows.find(r => r.id !== exceptId && splitEmails(r.email).some(x => x.toLowerCase() === e));
+    if (dup) throw new Error(`อีเมล ${e} มีอยู่แล้วใน Master Data (ID ${dup.id})`);
+  }
 }
 
 async function updateMasterData(id, item) {
-  const sheets = getSheetsClient();
-  if (!sheets) throw new Error('Google Sheets credentials not configured');
-
-  const currentRows = await getMasterData();
+  const master = await readMaster();
+  const currentRows = master.rows;
   const found = currentRows.find(r => r.id === String(id));
   if (!found) throw new Error(`Customer with ID ${id} not found`);
   if (item.email !== undefined) {
@@ -338,50 +389,35 @@ async function updateMasterData(id, item) {
   // ตรวจเฉพาะเมื่อเปลี่ยนค่า (ค่าเดิมในชีตที่แก้มือจะไม่ทำให้บันทึกฟอร์มล้มเหลว)
   if (item.customerStatus && item.customerStatus !== found.customerStatus) assertCustomerStatus(item.customerStatus);
 
-  const email = item.email !== undefined ? item.email : found.email;
+  const email = item.email !== undefined ? normalizeEmails(item.email) : found.email;
   const [dataStatus, reviewReason] = resolveDataStatus(
     item.dataStatus !== undefined ? item.dataStatus : found.dataStatus,
     dataIssues({ email, expiry: found.expiry })
   );
 
   // วันหมดอายุของลูกค้าเดิมแก้ผ่านปุ่ม "ต่ออายุ" เท่านั้น (renewMasterData) เพื่อให้ reset สถานะ R1/R2 เสมอ
-  const updatedRow = [
-    found.id,
-    item.name !== undefined ? item.name : found.name,
-    email,
-    item.phone !== undefined ? item.phone : found.phone,
-    item.type !== undefined ? item.type : found.type,
-    item.policy !== undefined ? item.policy : found.policy,
-    found.expiry,
-    dataStatus,
-    reviewReason,
-    found.mailR1Status,
-    found.mailR1Date,
-    found.mailR2Status,
-    found.mailR2Date,
-    item.customerStatus !== undefined ? item.customerStatus : found.customerStatus,
-    found.nextFollowup,
-    found.assignedAgent,
-    item.notes !== undefined ? item.notes : found.notes,
-    item.currentInsurer !== undefined ? item.currentInsurer : found.currentInsurer
-  ];
-
-  await sheets.spreadsheets.values.update({
-    spreadsheetId: SPREADSHEET_ID(),
-    range: `Master_Data!A${found._rowIndex}:R${found._rowIndex}`,
-    valueInputOption: 'USER_ENTERED',
-    requestBody: { values: [updatedRow] }
-  });
+  // เขียนเฉพาะเซลล์ที่ค่าเปลี่ยน ไม่เขียนทับทั้งแถว (กันชนกับ n8n และคอลัมน์ของฝั่งธุรกิจ)
+  const next = { email, dataStatus, reviewReason };
+  for (const f of ['name', 'phone', 'type', 'policy', 'customerStatus', 'notes', 'currentInsurer']) {
+    if (item[f] !== undefined) next[f] = item[f];
+  }
+  const changed = Object.fromEntries(Object.entries(next).filter(([f, v]) => v !== found[f]));
+  await writeMasterCells(master, [{ rowIndex: found._rowIndex, fields: changed }]);
 
   logActivity('MASTER_DATA_UPDATE', `แก้ไขข้อมูลลูกค้า ID ${id} (${found.email})`, 'Admin');
-  return { success: true, item: updatedRow };
+  const updated = { ...found, ...next };
+  return { success: true, item: { ...updated, dataIssues: dataIssues(updated) } };
 }
 
-// สถานะลูกค้าหลังโทรติดตาม (ตรงกับค่าในชีต Master_Data) n8n filter อ่านค่านี้แบบ includes:
-// มีคำว่า 'ไม่สนใจ' → หยุดส่ง R2, มีคำว่า 'ปิดงาน' → หยุดส่งทุกรอบ
+// สถานะลูกค้า (ชุดของฝั่งธุรกิจ ลำดับตาม contract) ค่าว่างในชีตยอมรับได้ตอนอ่าน
+// n8n outbound: 'ไม่ทำสัญญา' → หยุดส่งทุกรอบ
 // 'ทำสัญญาแล้ว' = Our Customer ตั้งได้ทางเดียวผ่าน contractMasterData (ต้องมี Policy No + วันหมดอายุใหม่)
 const CONTRACTED = 'ทำสัญญาแล้ว';
-const CUSTOMER_STATUSES = ['รอดำเนินการ', 'สนใจ / ดำเนินการต่อ', 'นัดหมายติดตาม', 'ยังไม่สนใจ', 'ไม่ติดต่อ / ปิดงาน', CONTRACTED];
+const DEFAULT_CUSTOMER_STATUS = 'ขอข้อมูล ยังไม่ได้จองงาน';
+const CUSTOMER_STATUSES = [
+  DEFAULT_CUSTOMER_STATUS, 'ขอข้อมูล จองงานแล้ว', 'ข้อมูลไม่ครบ', 'ข้อมูลครบ', 'เข้าพบ งานต่ออายุ',
+  'ส่ง QT Dummy แล้ว', 'ทำข้อเสนอ', 'พิจารณาข้อเสนอ', 'ไม่ทำสัญญา', CONTRACTED
+];
 
 function assertCustomerStatus(status) {
   if (status === CONTRACTED) throw new Error('ตั้งสถานะ "ทำสัญญาแล้ว" ได้จากปุ่ม "ทำสัญญาแล้ว" เท่านั้น (ต้องระบุ Policy No และวันหมดอายุ)');
@@ -401,68 +437,53 @@ function assertFutureDate(expiry) {
   if (expiry <= todayBkk) throw new Error('วันหมดอายุใหม่ต้องเป็นวันในอนาคต');
 }
 
-async function renewMasterData(id, expiry) {
-  const sheets = getSheetsClient();
-  if (!sheets) throw new Error('Google Sheets credentials not configured');
+// เริ่ม Mail Round ใหม่: ล้างสถานะ/วันที่ส่ง R1, R2
+const MAIL_ROUND_RESET = { mailR1Status: 'Pending', mailR1Date: '', mailR2Status: 'Pending', mailR2Date: '' };
 
+async function renewMasterData(id, expiry) {
   assertFutureDate(expiry);
 
-  const found = (await getMasterData()).find(r => r.id === String(id));
+  const master = await readMaster();
+  const found = master.rows.find(r => r.id === String(id));
   if (!found) throw new Error(`Customer with ID ${id} not found`);
 
-  const row = found._rowIndex;
   const [dataStatus, reviewReason] = resolveDataStatus(found.dataStatus, dataIssues({ email: found.email, expiry }));
-  await sheets.spreadsheets.values.batchUpdate({
-    spreadsheetId: SPREADSHEET_ID(),
-    requestBody: {
-      valueInputOption: 'USER_ENTERED',
-      data: [
-        { range: `Master_Data!G${row}:I${row}`, values: [[expiry, dataStatus, reviewReason]] },
-        { range: `Master_Data!J${row}:M${row}`, values: [['Pending', '', 'Pending', '']] },
-        // Our Customer ต่ออายุแล้วยังเป็น Our Customer (ไม่ล้าง ทำสัญญาแล้ว)
-        { range: `Master_Data!N${row}:O${row}`, values: [[found.customerStatus === CONTRACTED ? CONTRACTED : 'รอดำเนินการ', '']] }
-      ]
+  await writeMasterCells(master, [{
+    rowIndex: found._rowIndex,
+    fields: {
+      expiry, dataStatus, reviewReason, ...MAIL_ROUND_RESET,
+      // Our Customer ต่ออายุแล้วยังเป็น Our Customer (ไม่ล้าง ทำสัญญาแล้ว)
+      customerStatus: found.customerStatus === CONTRACTED ? CONTRACTED : DEFAULT_CUSTOMER_STATUS,
+      nextFollowup: ''
     }
-  });
+  }]);
 
   logActivity('MASTER_DATA_RENEW', `ต่ออายุลูกค้า ID ${id} (${found.email}) วันหมดอายุ ${found.expiry || '-'} → ${expiry}`, 'Admin');
   return { success: true, expiry };
 }
 
 // ทำสัญญาแล้ว: บันทึก Policy No + วันหมดอายุของกรมธรรม์ที่ทำกับเรา แล้วเริ่ม Mail Round ใหม่
-// เขียนเฉพาะ F, G:I, J:M, N:O ไม่เขียนทับทั้งแถว (กันชนกับ n8n เหมือน renewMasterData)
+// เขียนเฉพาะเซลล์ของฟิลด์ที่เกี่ยวข้อง ไม่เขียนทับทั้งแถว (กันชนกับ n8n เหมือน renewMasterData)
 async function contractMasterData(id, { policyNo, expiry } = {}) {
-  const sheets = getSheetsClient();
-  if (!sheets) throw new Error('Google Sheets credentials not configured');
-
   const policy = String(policyNo || '').trim();
   if (!policy) throw new Error('กรุณาระบุ Policy No');
   assertFutureDate(expiry);
 
-  const found = (await getMasterData()).find(r => r.id === String(id));
+  const master = await readMaster();
+  const found = master.rows.find(r => r.id === String(id));
   if (!found) throw new Error(`Customer with ID ${id} not found`);
 
-  const row = found._rowIndex;
   const [dataStatus, reviewReason] = resolveDataStatus(found.dataStatus, dataIssues({ email: found.email, expiry }));
-  await sheets.spreadsheets.values.batchUpdate({
-    spreadsheetId: SPREADSHEET_ID(),
-    requestBody: {
-      valueInputOption: 'USER_ENTERED',
-      data: [
-        { range: `Master_Data!F${row}`, values: [[policy]] },
-        { range: `Master_Data!G${row}:I${row}`, values: [[expiry, dataStatus, reviewReason]] },
-        { range: `Master_Data!J${row}:M${row}`, values: [['Pending', '', 'Pending', '']] },
-        { range: `Master_Data!N${row}:O${row}`, values: [[CONTRACTED, '']] }
-      ]
-    }
-  });
+  await writeMasterCells(master, [{
+    rowIndex: found._rowIndex,
+    fields: { policy, expiry, dataStatus, reviewReason, ...MAIL_ROUND_RESET, customerStatus: CONTRACTED, nextFollowup: '' }
+  }]);
 
   logActivity('MASTER_DATA_CONTRACT', `ลูกค้า ID ${id} (${found.email}) ทำสัญญาแล้ว Policy ${policy} หมดอายุ ${expiry}`, 'Admin');
   return {
     success: true,
     item: {
-      ...found, policy, expiry, dataStatus, reviewReason,
-      mailR1Status: 'Pending', mailR1Date: '', mailR2Status: 'Pending', mailR2Date: '',
+      ...found, policy, expiry, dataStatus, reviewReason, ...MAIL_ROUND_RESET,
       customerStatus: CONTRACTED, nextFollowup: '',
       dataIssues: dataIssues({ email: found.email, expiry })
     }
@@ -499,7 +520,7 @@ async function getCallLogs() {
     .filter(c => c.id || c.customerId);
 }
 
-// บันทึกการโทร 1 ครั้งลง Call_Logs แล้วอัปเดตลูกค้าใน Master_Data เฉพาะเซลล์ N:P
+// บันทึกการโทร 1 ครั้งลง Call_Logs แล้วอัปเดตลูกค้าเฉพาะเซลล์
 // (Customer_Status, Next_Followup_Date, Assigned_Agent) ไม่เขียนทับทั้งแถว เพื่อไม่ชนกับที่ n8n อัปเดตสถานะส่งเมล
 async function addCallLog(item) {
   const sheets = getSheetsClient();
@@ -510,7 +531,8 @@ async function addCallLog(item) {
   const next = String(item.nextFollowup || '').trim();
   if (next && (!/^\d{4}-\d{2}-\d{2}$/.test(next) || isNaN(new Date(next).getTime()))) throw new Error('วันนัดครั้งถัดไปไม่ถูกต้อง');
 
-  const found = (await getMasterData()).find(r => r.id === String(item.customerId));
+  const master = await readMaster();
+  const found = master.rows.find(r => r.id === String(item.customerId));
   if (!found) throw new Error(`Customer with ID ${item.customerId} not found`);
 
   const agent = String(item.assignedAgent || '').trim();
@@ -525,12 +547,10 @@ async function addCallLog(item) {
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [log] }
   });
-  await sheets.spreadsheets.values.update({
-    spreadsheetId: SPREADSHEET_ID(),
-    range: `Master_Data!N${found._rowIndex}:P${found._rowIndex}`,
-    valueInputOption: 'RAW',
-    requestBody: { values: [[status, next, agent || found.assignedAgent]] }
-  });
+  await writeMasterCells(master, [{
+    rowIndex: found._rowIndex,
+    fields: { customerStatus: status, nextFollowup: next, assignedAgent: agent || found.assignedAgent }
+  }], 'RAW');
 
   logActivity('CALL_LOG_ADD', `บันทึกการโทร ${found.name || found.email} (${item.callResult}) สถานะ ${status || '-'}`, agent || 'Admin');
   return { success: true, log };
@@ -750,11 +770,12 @@ async function broadcast({ subject, html, attachments = [], customerIds } = {}) 
     if (c.dataStatus.trim() !== 'Valid') { failed.push({ id, error: `Data_Status ไม่ใช่ Valid (${c.dataStatus || '-'})` }); continue; }
 
     const vars = { customerName: c.name, policyNo: c.policy, policyExpiry: c.expiry, insuranceType: c.type };
+    const to = splitEmails(c.email).join(', '); // ฉบับเดียวถึงทุก Contact Email ของลูกค้ารายนี้
     const mailSubject = fillPlaceholders(subject, vars);
     let messageId = '';
     let error = '';
     try {
-      const info = await mailer.sendMail({ from, to: c.email, subject: mailSubject, html: fillPlaceholders(html, vars, escapeHtml), attachments: files });
+      const info = await mailer.sendMail({ from, to, subject: mailSubject, html: fillPlaceholders(html, vars, escapeHtml), attachments: files });
       messageId = info.messageId || '';
       sent.push(id);
     } catch (err) {
@@ -764,7 +785,7 @@ async function broadcast({ subject, html, attachments = [], customerIds } = {}) 
 
     // บันทึก Email_Logs ทันทีหลังส่งแต่ละราย (ถ้าระบบล่มกลางทาง รายที่ส่งไปแล้วยังมี log)
     const timestamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' });
-    logRows.push([`BCAST-${Date.now()}-${id}`, timestamp, id, c.name, c.email, 'BROADCAST', mailSubject, messageId, error ? 'Failed' : 'Sent', error, '', attachmentsJson]);
+    logRows.push([`BCAST-${Date.now()}-${id}`, timestamp, id, c.name, to, 'BROADCAST', mailSubject, messageId, error ? 'Failed' : 'Sent', error, '', attachmentsJson]);
   }
   mailer.close();
 
@@ -930,6 +951,10 @@ module.exports = {
   saveConfigItem,
   deleteConfigItem,
   getMasterData,
+  readMaster,
+  writeMasterCells,
+  emailsValid,
+  normalizeEmails,
   addMasterData,
   updateMasterData,
   renewMasterData,
