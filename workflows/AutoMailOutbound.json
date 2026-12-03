@@ -61,7 +61,7 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "Integrated_Master_Data_Real",
+          "value": "Master_Data",
           "mode": "name"
         },
         "filtersUI": {
@@ -165,7 +165,7 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "Integrated_Master_Data_Real",
+          "value": "Master_Data",
           "mode": "name"
         },
         "columns": {
@@ -265,7 +265,7 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "Integrated_Master_Data_Real",
+          "value": "Master_Data",
           "mode": "name"
         },
         "columns": {

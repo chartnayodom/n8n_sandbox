@@ -7,7 +7,7 @@ process.env.GOOGLE_PRIVATE_KEY = 'fake';
 process.env.SPREADSHEET_ID = 'fake-sheet';
 
 // แท็บลูกค้าจำลองตามชีตจริง: แถว 1 หัวอังกฤษ, แถว 2 หัวไทย, ระบบใช้ A..S, คอลัมน์ธุรกิจ T..AM
-const M = 'Integrated_Master_Data_Real';
+const M = 'Master_Data';
 const HEAD = ['ID', 'Customer_ID', 'Customer_Name', 'Email', 'Phone', 'Insurance_Type', 'Policy_No', 'Expiry_Date', 'Data_Status', 'Review_Reason',
   'Mail_R1_Status', 'Mail_R1_Date', 'Mail_R2_Status', 'Mail_R2_Date', 'Customer_Status', 'Next_Followup_Date', 'Assigned_Agent', 'Notes', 'Current_Insurer',
   'Title', 'Affiliated_Companies', 'Business_Type', 'Business_Nature', 'Address', 'Employee_Count', 'Responsible_Department', 'Contact_Person', 'Category',
@@ -249,7 +249,7 @@ const DEFAULT_STATUS = 'ขอข้อมูล ยังไม่ได้จ�
 
   // 13. every write to the customer tab is a single cell (never a whole row / multi-column range)
   assert.ok(masterWrites.length > 0);
-  masterWrites.forEach(r => assert.match(r, /^Integrated_Master_Data_Real![A-Z]+\d+$/));
+  masterWrites.forEach(r => assert.match(r, /^Master_Data![A-Z]+\d+$/));
   assert.deepStrictEqual(BIZ.map(h => cell('1', h)), BIZ.map(h => `biz-${h}`));
 
   console.log('googleSheets.check: all passed');

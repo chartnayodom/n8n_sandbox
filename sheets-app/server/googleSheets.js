@@ -248,7 +248,7 @@ function resolveDataStatus(chosen, issues) {
 }
 
 // ---- แท็บลูกค้า: อ่าน/เขียนตามชื่อหัวคอลัมน์แถว 1 เท่านั้น (คอลัมน์อื่นเป็นของฝั่งธุรกิจ ห้ามเขียนทับ) ----
-const MASTER_TAB = 'Integrated_Master_Data_Real';
+const MASTER_TAB = 'Master_Data';
 // ฟิลด์ใน API → ชื่อหัวคอลัมน์ในชีต
 const MASTER_FIELDS = {
   id: 'ID',

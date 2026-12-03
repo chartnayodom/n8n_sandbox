@@ -1,10 +1,10 @@
-# Contract — ย้ายไปใช้ชีต Integrated_Master_Data_Real (2026-12-01)
+# Contract — ย้ายไปใช้ชีต Master_Data (2026-12-01)
 
 ข้อตกลงร่วมของ Agent A (n8n workflows), B (server + migration script), C (client) ต่อจาก `2026-11-20-more-requirements-contract.md` (ข้อเดิมยังใช้ทั้งหมด ยกเว้นที่ไฟล์นี้เปลี่ยน) คำศัพท์อ้างอิง `CONTEXT.md` (Customer, Customer ID, Contact Email, Customer Status, Mail Round)
 
 ## 1. ชีตลูกค้า
 - ไฟล์: `SPREADSHEET_ID` ใน `sheets-app/server/.env` (ไฟล์ "Integrate Data") — แท็บ config, Templates, Email_Logs, Call_Logs อยู่ในไฟล์เดียวกัน รูปแบบเดิม
-- แท็บลูกค้า: **`Integrated_Master_Data_Real`** (แท็บ `Master_Data` เดิมในไฟล์นี้เป็นข้อมูลทดสอบ ห้ามใช้)
+- แท็บลูกค้า: **`Master_Data`** (2026-12-04: ผู้ใช้เปลี่ยนมาใช้ชื่อนี้ เนื้อหาเหมือน `Integrated_Master_Data_Real` ทุกแถว; แท็บทดสอบเดิมเปลี่ยนชื่อเป็น `[UNUSED]Master_Data` ห้ามใช้)
 - แถว 1 = หัวคอลัมน์ภาษาอังกฤษ, แถว 2 = หัวคอลัมน์ภาษาไทย, ข้อมูลเริ่มแถว 3 (~9,924 แถว, 39 คอลัมน์)
 - **อ่าน/เขียนตามชื่อหัวคอลัมน์ (แถว 1) เท่านั้น ห้ามอ้างตำแหน่งคอลัมน์ตายตัว** แถวที่ `ID` ไม่ใช่จำนวนเต็มบวก (แถวหัวไทย, แถวว่าง) = ข้าม
 - คอลัมน์ที่ระบบใช้ (ชื่อตรงตัว): `ID, Customer_ID, Customer_Name, Email, Phone, Insurance_Type, Policy_No, Expiry_Date, Data_Status, Review_Reason, Mail_R1_Status, Mail_R1_Date, Mail_R2_Status, Mail_R2_Date, Customer_Status, Next_Followup_Date, Assigned_Agent, Notes, Current_Insurer`
