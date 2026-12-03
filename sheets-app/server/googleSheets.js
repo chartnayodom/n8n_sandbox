@@ -1,7 +1,7 @@
 const { google } = require('googleapis');
 const { fetchMailAttachments } = require('./mailbox');
 const { createMailer, smtpConfig } = require('./mailer');
-require('dotenv').config();
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 
 // ponytail: activity log อยู่ใน memory (หายเมื่อรีสตาร์ท, ไม่มีแท็บในชีต) ย้ายลงชีตเมื่อต้องการเก็บถาวร
 const activityLogs = [];

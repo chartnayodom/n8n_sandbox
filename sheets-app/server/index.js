@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const cors = require('cors');
-require('dotenv').config();
+require('dotenv').config({ path: path.join(__dirname, '.env') }); // อ่าน .env ข้างไฟล์นี้เสมอ ไม่ขึ้นกับว่าเปิดจากโฟลเดอร์ไหน
 
 const {
   isConfigured,
