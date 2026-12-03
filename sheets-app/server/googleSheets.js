@@ -248,7 +248,7 @@ function resolveDataStatus(chosen, issues) {
 }
 
 // ---- แท็บลูกค้า: อ่าน/เขียนตามชื่อหัวคอลัมน์แถว 1 เท่านั้น (คอลัมน์อื่นเป็นของฝั่งธุรกิจ ห้ามเขียนทับ) ----
-const MASTER_TAB = 'Master_Data';
+const MASTER_TAB = (process.env.SHEET_NAME || '').trim() || 'Master_Data'; // แท็บลูกค้า: SHEET_NAME ใน .env (ว่าง = Master_Data)
 // ฟิลด์ใน API → ชื่อหัวคอลัมน์ในชีต
 const MASTER_FIELDS = {
   id: 'ID',

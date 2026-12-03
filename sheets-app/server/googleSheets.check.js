@@ -5,6 +5,7 @@ const assert = require('assert');
 process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL = 'check@test.iam.gserviceaccount.com';
 process.env.GOOGLE_PRIVATE_KEY = 'fake';
 process.env.SPREADSHEET_ID = 'fake-sheet';
+process.env.SHEET_NAME = 'Master_Data'; // ไม่ให้ค่าใน .env จริงมีผลกับ fake
 
 // แท็บลูกค้าจำลองตามชีตจริง: แถว 1 หัวอังกฤษ, แถว 2 หัวไทย, ระบบใช้ A..S, คอลัมน์ธุรกิจ T..AM
 const M = 'Master_Data';
