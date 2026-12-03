@@ -943,7 +943,18 @@ async function getDashboardSummary() {
   };
 }
 
+// บอกตอนเปิด server ว่าใช้ไฟล์ไหน แท็บลูกค้าแท็บไหน และแท็บนั้นมีอยู่จริงไหม
+async function describeMasterSheet() {
+  const { data } = await getSheetsClient().spreadsheets.get({
+    spreadsheetId: SPREADSHEET_ID(),
+    fields: 'properties.title,sheets.properties(title,gridProperties.rowCount)'
+  });
+  const tab = data.sheets.find(s => s.properties.title === MASTER_TAB);
+  return { file: data.properties.title, tab: MASTER_TAB, found: !!tab, rows: tab?.properties.gridProperties.rowCount };
+}
+
 module.exports = {
+  describeMasterSheet,
   isConfigured,
   verifyUserAccess,
   findAccessUser,

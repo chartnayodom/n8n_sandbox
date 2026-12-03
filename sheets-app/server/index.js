@@ -7,6 +7,7 @@ require('dotenv').config({ path: path.join(__dirname, '.env') }); // อ่า�
 
 const {
   isConfigured,
+  describeMasterSheet,
   verifyUserAccess,
   findAccessUser,
   getConfig,
@@ -446,4 +447,10 @@ if (fs.existsSync(path.join(STATIC_DIR, 'index.html'))) {
 app.listen(PORT, () => {
   console.log(`🚀 AutoMail Insurance Backend running on http://localhost:${PORT}`);
   console.log(`📡 Google Sheets Config Status: ${isConfigured() ? 'LIVE (Google Sheets & Drive Connected)' : 'DEMO MODE'}`);
+  if (!isConfigured()) return;
+  describeMasterSheet()
+    .then(s => console.log(s.found
+      ? `📄 Master Data: ไฟล์ "${s.file}" → แท็บ "${s.tab}" (${s.rows} แถว)`
+      : `⚠️ Master Data: ไม่พบแท็บ "${s.tab}" ในไฟล์ "${s.file}" — หน้า Master Data จะโหลดไม่ได้`))
+    .catch(err => console.log(`⚠️ Master Data: เปิดไฟล์ชีตไม่ได้ (${err.message})`));
 });
