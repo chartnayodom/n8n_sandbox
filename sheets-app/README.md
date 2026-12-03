@@ -28,6 +28,13 @@ sheets-app/
 
 ## 🚀 วิธีเปิดใช้งาน (Getting Started)
 
+### เปิดทั้ง Backend + Frontend ด้วยคำสั่งเดียว
+```bash
+cd sheets-app
+npm run dev
+```
+*(ติดตั้ง dependencies ให้เองถ้ายังไม่มี, กด `Ctrl+C` ปิดทั้งคู่)* หรือเปิดแยกทีละตัวตามข้อ 1–2
+
 ### 1. รัน Backend (Port 3001)
 ```bash
 cd sheets-app/server
