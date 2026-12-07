@@ -1,0 +1,52 @@
+# 10 · สถานะปัจจุบัน งานค้าง และสิ่งที่ห้ามทำ
+
+> ณ 7 ธ.ค. 2569 · branch `feat/more-requirements` (ยังไม่ merge `main`)
+
+## สถานะ Requirement รอบเพิ่ม
+
+| # | Requirement | โค้ด | เทสต์อัตโนมัติ | ทดสอบจริง | พร้อมใช้ |
+|---|---|---|---|---|---|
+| 1 | ส่งต่อตามประเภทประกัน | ✅ | ✅ | ⬜ รอ n8n | ⬜ |
+| 2 | Our Customers + Broadcast | ✅ | ✅ | ✅ ส่งจริง 2/2 (แท็บทดสอบ) | ✅ |
+| 3 | ทำสัญญาแล้ว | ✅ | ✅ | ✅ ทำสัญญา + ต่ออายุ (แท็บทดสอบ) | ✅ |
+| 4 | ใช้ชีตของแม่ | ✅ | ✅ | 🟡 อ่านได้, WF01 ยังไม่ได้รันจริง | ⬜ ติด migration |
+| 5 | กรองวันหมดอายุเป็นเดือน | ✅ | ✅ | ✅ | ✅ |
+| 6 | การ์ดนับต่อเดือน | ✅ | ✅ | ✅ | ✅ |
+| 7 | ต้องมีไฟล์แนบก่อนส่งต่อ | ✅ | ✅ | ⬜ รอ n8n | ⬜ |
+
+## ⛔ ห้ามทำ (จนกว่าจะจัดการเงื่อนไข)
+
+1. **ห้าม Active workflow 01 บนแท็บ `Master_Data`** จนกว่าจะ:
+   - รัน `node scripts/migrate-skip-r2.js` (dry-run ดูจำนวน) แล้ว `--apply` → ตั้ง `Mail_R2_Status=Skipped` ~521 แถว
+   - ฝั่งธุรกิจยืนยันว่ารับได้ที่รอบแรกจะส่ง R1 ~218 ฉบับ (ส่วนใหญ่ ID ช่วง 760–1003)
+   - ไม่ทำ = ส่งออก ~736 ฉบับในชั่วโมงแรก (เกิน limit Gmail ส่วนตัว ~500/วัน และส่งซ้ำลูกค้าที่ติดต่อไปแล้ว)
+2. **ห้ามเปิดเว็บสู่สาธารณะโดยไม่มีชั้น auth** (ดู [08](08-credentials-and-security.md))
+3. **ห้าม import ไฟล์ `UNUSED_*`** เข้า n8n
+4. **ห้ามเขียนแท็บลูกค้าทั้งแถว** หรืออ้างคอลัมน์ด้วยตำแหน่ง
+
+## งานค้าง (เรียงตามลำดับที่ควรทำ)
+
+| # | งาน | รายละเอียด | ใครตัดสิน |
+|---|---|---|---|
+| 1 | ทดสอบ n8n แบบครบวงจรบนแท็บทดสอบ | ชี้ 4 node แท็บลูกค้าไป `Master_Data_Test` (ชั่วคราว) → import → ส่งอีเมลเข้ากล่องกลาง 4 แบบ: มีไฟล์แนบ / ไม่มีไฟล์ / มีแค่รูปลายเซ็น / Insurance Type ที่มีและไม่มี route · รัน WF01 ด้วย `test_recipient_email` · ตรวจว่า update แถวด้วย `ID` ถูกต้อง | dev |
+| 2 | แก้ Forward Route ที่ตั้งผิด | มี route `ประกันสุขภาพกลุ่ม` แต่ในชีตใช้ `สุขภาพกลุ่ม` → ลบแล้วเพิ่มใหม่โดยเลือกจากรายการ + ตั้งให้ครบประเภทที่ต้องแยก | ธุรกิจ |
+| 3 | ตั้ง `insurance_email` เป็นอีเมลบริษัทประกันจริง | ตอนนี้เป็นอีเมลทดสอบ | ธุรกิจ |
+| 4 | migration รอบ 2 + อนุมัติ R1 218 ฉบับ | ดูหัวข้อ "ห้ามทำ" ข้อ 1 | ธุรกิจ |
+| 5 | กลับไปใช้ข้อมูลจริง | `SHEET_NAME=Master_Data` ใน `.env` และ n8n ให้ตรงกัน · ลบแถว BROADCAST ทดสอบ 2 แถวใน `Email_Logs` · ลบ/เปลี่ยนชื่อแท็บ `Integrated_Master_Data_Real` (ซ้ำกับ `Master_Data`) | dev + ธุรกิจ |
+| 6 | merge `feat/more-requirements` → `main` + deploy | ดูเช็คลิสต์ใน [07](07-deployment-and-operations.md) | dev |
+| 7 | แก้อีเมลผิดรูปแบบในชีต | 21 ช่องผิดจริง (16 รูปแบบผิด, 4 ไม่มี @, 1 มีขึ้นบรรทัด) — dry-run ของ migrate script แสดง ID | ธุรกิจ |
+| 8 | ระบบ login ที่ปลอดภัย | Google Sign-In หรือ basic_auth ที่ Caddy | ธุรกิจ + dev |
+| 9 | Cache ฝั่ง server | ลดเวลาโหลด 5–7 วินาที (อ่านแท็บลูกค้าครั้งเดียว ใช้ซ้ำ N วินาที, ล้างเมื่อเขียน) | dev |
+| 10 | เพดานไฟล์แนบ Broadcast 20 → 18 MB | กัน Gmail 25MB หลัง base64 | ธุรกิจ |
+| 11 | อัปเดตเอกสารเก่า | `docs/PROJECT_HANDOVER_AND_MIGRATION_GUIDE.md` (ล้าสมัย), `SETUP_AND_MAINTENANCE_GUIDE.md` (รอบ WF01, `SHEET_NAME`, `FORWARD_ROUTE`, `SMTP_*`) | dev |
+| 12 | ล้าง worktree ที่ค้าง | `D:\n8n_wt\*`, `D:\n8n_wt2\*`, `.claude/worktrees/*` และ branch `wt/*`, `wt2/*`, `worktree-agent-*` บนเครื่องผู้พัฒนาเดิม | dev |
+| 13 | requirement ใน Google Keep | เจ้าของโปรเจกต์มี note เพิ่มเติมใน Google Keep ที่ยังไม่ได้อ่าน (เข้าถึงจากเครื่องมือไม่ได้) — ขอข้อความ | ธุรกิจ |
+
+## หนี้ทางเทคนิค (ไม่เร่งด่วน)
+
+- `App.jsx` ~3,200 บรรทัด ไม่มี router — แยกหน้าเป็นไฟล์ใน `pages/` เมื่อแก้หน้านั้น (Our Customers ทำแล้ว)
+- รายการ Customer Status ซ้ำ 2 ที่ (server + client) — ย้ายให้ client ดึงจาก API ได้
+- Session/activity log ใน memory
+- branch ตาย `Split Attachments → Upload to Drive` ใน WF02 — ลบได้
+- ไฟล์ `UNUSED_*` และ `scripts/init-sqlite.js` — ลบได้เมื่อมั่นใจ
+- ไม่มี CI รันเทสต์อัตโนมัติ — เพิ่ม stage ใน Jenkinsfile: server check + client lint/build + workflow tests
