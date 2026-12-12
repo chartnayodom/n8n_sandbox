@@ -67,5 +67,5 @@ node scripts/workflow-tests/a2_test.js workflows/R3pXov64UiK0AkDL.json workflows
 1. แก้ใน n8n editor (local) → ทดสอบด้วย Manual Trigger + `test_recipient_email` / `test_forward_email`
 2. export: `npm run export:workflows` (หรือ `scripts/export-workflows.ps1`) แล้วเก็บเฉพาะ 2 ไฟล์ที่ใช้
 3. หรือแก้ JSON ตรงๆ: รักษา CRLF + indent 2 ช่อง เพื่อให้ diff เล็ก แล้วรันชุดเทสต์ข้างบน
-4. import บนเครื่องเป้าหมาย (Jenkins ทำให้) — workflow ที่ import ใหม่จะ **ไม่ active** ต้องเปิดใน UI หรือ `n8n publish:workflow --id=<ID>`
+4. ขึ้น server: **ผ่านหน้าจอ n8n เท่านั้น** (Import from File ทับ workflow เดิม + เลือก credential) — workflow บน server มี id ไม่ตรงกับไฟล์ CLI import จะได้ของซ้ำ ([11](11-deploy-vps-ssh.md)) · local: `npm run import:workflows` ได้ (import ใหม่จะ **ไม่ active** เปิดด้วย UI หรือ `n8n publish:workflow --id=<ID>` / ปิดด้วย `unpublish:workflow`)
 5. เปลี่ยน Spreadsheet/ชื่อแท็บ → แก้ทุก node Google Sheets (WF01: 7 node, WF02: 10 node) ทั้ง `value` และ `cachedResultUrl`

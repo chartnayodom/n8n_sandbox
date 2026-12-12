@@ -10,6 +10,10 @@
 | 15–20 พ.ย. | **Requirement รอบเพิ่ม 7 ข้อ** — วางแผนด้วย grill-with-docs แล้วแบ่ง 3 agents (workflow / server / client) ทำพร้อมกัน ([contract](../docs/sessions/2026-11-20-more-requirements-contract.md)) |
 | 1 ธ.ค. | **ย้ายไปใช้ชีตของฝั่งธุรกิจ** (~10k ราย, 39 คอลัมน์) — อ่านตามชื่อหัวคอลัมน์, Customer_ID, หลายอีเมล, สถานะชุดใหม่ ([contract](../docs/sessions/2026-12-01-integrated-sheet-contract.md)) |
 | 3–4 ธ.ค. | ทดสอบผ่าน Chrome, `npm run dev`, เปลี่ยนชื่อแท็บเป็น `Master_Data` + `SHEET_NAME`, ทดสอบจริง ทำสัญญา/Broadcast บนแท็บทดสอบผ่าน |
+| 7 ธ.ค. | เขียน project archive สำหรับส่งต่อ developer |
+| 7–8 ธ.ค. | ทดสอบ n8n local ครบวงจรบนแท็บทดสอบ (WF01 ส่ง 3 ฉบับ, WF02 ส่งต่อ/Needs Review ตามกฎไฟล์แนบ) แล้วเก็บกวาดข้อมูลทดสอบ ([session](../docs/sessions/2026-12-08-n8n-local-test.md)) |
+| 9 ธ.ค. | **deploy เว็บขึ้น VPS** ด้วย `deploy/vps/deploy-update.sh` — ด่าน `check-env.js` จับได้ว่า server ยังชี้ไฟล์ทดสอบเก่า → เปลี่ยนเป็นไฟล์ Integrate Data, ปิด WF01 บน server |
+| 13 ธ.ค. | push branch ขึ้น GitHub, อัปเดตเอกสารทั้งหมด + `CHANGELOG.md` + `12-known-issues.md` + `11-deploy-vps-ssh.md` |
 
 ประวัติละเอียดระดับ commit: `git log --oneline main..feat/more-requirements`
 
@@ -38,11 +42,15 @@
 | ใช้ขนาดไฟล์แยกรูปฝังในเนื้อหา | n8n 2.8 ทิ้ง Content-ID ของไฟล์แนบ | — |
 | Broadcast เขียน log ครั้งเดียวตอนจบ | โควตา Sheets 60 write/นาที ต่อ Service Account | เขียนทีละแถว (โดน 429 เมื่อส่ง > 60 ราย) |
 | ชื่อแท็บลูกค้ามาจาก `SHEET_NAME` | สลับแท็บจริง/ทดสอบได้โดยไม่แก้โค้ด | ฝังชื่อในโค้ด |
+| deploy ด้วยแพ็กเกจ tar + สคริปต์ที่มีด่านตรวจ `.env` | VPS ไม่ใช่ git clone, ไม่มี Jenkins, `.env` บน server ตั้งไว้ต่างจากเครื่องพัฒนา — ตรวจก่อนสลับ container ทำให้ไม่มี downtime ถ้าค่าผิด | `scp` ทับไฟล์ทีละไฟล์ (วิธีเดิม) |
+| อัปเดต workflow บน server ผ่านหน้าจอ ไม่ใช้ CLI import | id บน server ไม่ตรงกับไฟล์ — CLI import สร้างของซ้ำ | ย้ายไป id คงที่ (ยังไม่ทำ, I-14) |
+| production เปิดโดยไม่มี basic_auth | เจ้าของตัดสินใจ 9 ธ.ค. (ไม่ต้องการ popup) | basic_auth ที่ Caddy |
+| ห้าม commit ภาพหน้าจอ | เจ้าของสั่ง 13 ธ.ค. + มีข้อมูลลูกค้าจริง | — |
 | Customer Status ใช้ชุดของฝั่งธุรกิจ | ฝั่งธุรกิจใช้ชุดนี้อยู่แล้ว (`ไม่ทำสัญญา` = หยุดแจ้งเตือน) | ชุด 5 ค่าเดิมของระบบ |
 
 ## เอกสารบันทึกแต่ละรอบ (Document Rules)
 ทุกรอบงานมี session log ใน `docs/sessions/` ระบุคำขอ การตัดสินใจ ไฟล์ที่แก้ skills/MCP ที่ใช้ และ path transcript ของ agent สำหรับย้อนดู
 Transcript ของรอบ 15 พ.ย.–7 ธ.ค.: `C:\Users\It_Chartnayodom\.claude\projects\d--n8n-sandbox\cae4e72e-0bc2-4091-b8f9-5c9b75ce2fd0.jsonl` (+ `subagents/`) — อยู่บนเครื่องผู้พัฒนาเดิม
 
-**Skills ที่ใช้ในรอบนี้:** grill-with-docs, karpathy-guidelines, ponytail, caveman, code-reviewer, documentation-generation-doc-generate
+**Skills ที่ใช้ในรอบนี้:** grill-with-docs, karpathy-guidelines, ponytail, caveman, code-reviewer, documentation-generation-doc-generate, verify
 **MCP:** Claude in Chrome (ทดสอบหน้าเว็บ/ถ่ายภาพ), Claude Docs, claude-artifacts (รายงาน/คู่มือ)

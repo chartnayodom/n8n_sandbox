@@ -11,12 +11,15 @@
 | Google Service Account (JSON key) | n8n credential `Google Service Account account` · `GOOGLE_SERVICE_ACCOUNT_EMAIL` + `GOOGLE_PRIVATE_KEY` ใน `.env` | อ่าน/เขียนชีต, ดาวน์โหลดไฟล์ Drive | ลบ key ใน Google Cloud Console แล้วสร้างใหม่ · Sheet และไฟล์ Drive ต้องแชร์ให้อีเมล Service Account |
 | `N8N_ENCRYPTION_KEY` | `.env` ที่ราก / Jenkins Credential | n8n เข้ารหัส credential ใน `n8n_data` | หาย = credential ใน n8n ใช้ไม่ได้ ต้องสร้างใหม่ทั้งหมด · ห้ามเปลี่ยนค่าระหว่าง deploy |
 | `SPREADSHEET_ID` | `.env` + ฝังใน node n8n | ทุกส่วน | ไม่ลับมาก แต่ใครมีสิทธิ์ไฟล์ = เห็นข้อมูลลูกค้าทั้งหมด |
+| `.env` บน VPS | `/opt/automail-insurance/.../sheets-app/server/.env` (ไม่อยู่ใน git, backup `/root/server.env.bak-*`) | เว็บบน server | ตรวจโดยไม่เปิดค่าลับ: `docker exec -i automail_web node - < deploy/vps/check-env.js` |
 | สิทธิ์เข้า VPS (SSH) | เจ้าของโปรเจกต์ | deploy | — |
 
 ไฟล์ที่ **ห้าม commit** (อยู่ใน `.gitignore` แล้ว): `.env`, `sheets-app/server/.env`, `credentials.json`, `n8n_data/`
 `.dockerignore` กัน `server/.env` ไม่ให้เข้า image
 
 ## ช่องโหว่ / หนี้ด้านความปลอดภัยที่รู้อยู่ (ต้องแก้ก่อนเปิดใช้จริงกว้างขึ้น)
+
+> ID ตรงกับ [12-known-issues.md](12-known-issues.md): ข้อ 1 = I-01 (production เปิดแล้วโดยไม่มี basic_auth — เจ้าของยอมรับความเสี่ยง 9 ธ.ค.), I-02 cookie `Secure`, 2 = I-03, 3 = I-04, 4 = I-05, 5 = I-06
 
 | # | เรื่อง | ความเสี่ยง | แนวทางแก้ |
 |---|---|---|---|

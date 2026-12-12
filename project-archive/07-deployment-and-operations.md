@@ -1,6 +1,8 @@
 # 07 · Deploy และดูแลระบบ
 
-คู่มือฉบับเต็ม: [`SETUP_AND_MAINTENANCE_GUIDE.md`](../SETUP_AND_MAINTENANCE_GUIDE.md) (ส่วน deploy/troubleshooting ยังถูกต้อง ยกเว้นที่ระบุไว้ใน README ของ archive)
+> **ขั้นตอน deploy ที่ใช้จริง (SSH + สคริปต์): [11-deploy-vps-ssh.md](11-deploy-vps-ssh.md)** — เอกสารนี้เป็นภาพรวม + งานดูแลประจำ
+
+คู่มือฉบับเต็มเดิม: [`SETUP_AND_MAINTENANCE_GUIDE.md`](../SETUP_AND_MAINTENANCE_GUIDE.md) (ส่วน troubleshooting ยังใช้ได้ ยกเว้นที่ระบุไว้ใน README ของ archive)
 บันทึกการตั้ง VPS จริง: [`docs/sessions/2026-11-12-vps-setup.md`](../docs/sessions/2026-11-12-vps-setup.md)
 
 ## Docker Compose (production)
@@ -17,21 +19,23 @@
 ## Production ปัจจุบัน (VPS)
 - Ubuntu, **Caddy บน host** ทำ TLS + reverse proxy → `127.0.0.1:5000` (config: `deploy/vps/automail.caddy` → วางที่ `/etc/caddy/sites/`)
 - n8n editor เข้าผ่าน SSH tunnel เท่านั้น (`ssh -L 5678:127.0.0.1:5678 …`)
-- โฟลเดอร์บน VPS มาจาก zip ไม่ใช่ git clone → อัปเดตต้องอัปโหลดไฟล์ หรือเปลี่ยนเป็น git clone ก่อน
+- โฟลเดอร์บน VPS มาจาก zip ไม่ใช่ git clone → อัปเดตด้วยแพ็กเกจ tar + `deploy/vps/deploy-update.sh` ([11](11-deploy-vps-ssh.md))
+- deploy ล่าสุด 9 ธ.ค. 2569: เว็บชี้ไฟล์ "Integrate Data" / `Master_Data` · workflow 01 ปิด · workflow บน server สร้างผ่านหน้าจอ (id ไม่ตรง repo) → อัปเดตผ่านหน้าจอเท่านั้น
 - มีเว็บอื่นบนเครื่องเดียวกัน (`/etc/caddy/sites/` ไฟล์อื่น) — **ห้ามแตะ**
 - host, port SSH และ path อยู่ใน session log ข้างบน (ขอสิทธิ์เข้าเครื่องจากเจ้าของโปรเจกต์)
-- ⚠️ Caddy ตอนนี้ **ไม่มี basic_auth** หน้า login เปิดสู่อินเทอร์เน็ต — เปิด block `basic_auth` ใน `automail.caddy` ถ้ายังไม่มีระบบ login ที่ปลอดภัย
+- ⚠️ Caddy **ไม่มี basic_auth** หน้า login เปิดสู่อินเทอร์เน็ต — เจ้าของตัดสินใจรับความเสี่ยงไว้ก่อน (9 ธ.ค.) เปิดได้ที่ block `basic_auth` ใน `automail.caddy` (issue I-01)
 
 ## Jenkins (CI/CD)
 `Jenkinsfile`: Checkout → สร้าง `.env` ราก (4 ค่า จาก Jenkins Credential `N8N_ENCRYPTION_KEY`) → `docker compose up -d --build` → `n8n import:workflow --separate` → restart n8n → ลบ `.env`
 ข้อจำกัด: ไม่สร้าง `sheets-app/server/.env` (ต้องวางใน workspace เอง ไม่งั้นเว็บเป็น Demo Mode) · workflow ที่ import ใหม่ไม่ active อัตโนมัติ
+**VPS ปัจจุบันไม่ได้ใช้ Jenkins** และ CLI import ขัดกับ workflow บน server ที่สร้างผ่านหน้าจอ (issue I-30, I-14)
 
 ## เช็คลิสต์ deploy เวอร์ชันใหม่
 1. รันเทสต์ทั้ง 3 ชุด ([06](06-local-development.md))
 2. ตรวจ `sheets-app/server/.env` บนเครื่องเป้าหมาย: `SPREADSHEET_ID`, `SHEET_NAME` (**production = `Master_Data`**), Google, IMAP, (SMTP_* ถ้าแยกบัญชี)
-3. `docker compose up -d --build` (หรือ Jenkins)
+3. รัน `deploy/vps/deploy-update.sh` ตาม [11](11-deploy-vps-ssh.md) (มีด่าน `check-env.js` ตรวจ `.env` + ชีตก่อนสลับ container)
 4. ดู log เว็บ: ต้องเห็น `📄 Master Data: ไฟล์ "…" → แท็บ "Master_Data"` และ `LIVE`
-5. import workflow แล้วตรวจใน n8n: credential ผูกครบทุก node, Spreadsheet/แท็บถูก, **Active** ทั้ง 2 workflow
+5. อัปเดต workflow ผ่านหน้าจอ n8n: credential ผูกครบทุก node, Spreadsheet/แท็บถูก, WF02 **Active** · WF01 Active ได้เมื่อปิด I-07 แล้วเท่านั้น
 6. `curl http://localhost:5000/api/status` → `"mode":"live"`
 
 ## งานดูแลประจำ

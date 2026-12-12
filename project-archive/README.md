@@ -1,6 +1,6 @@
 # AutoMail Insurance — Project Archive (เอกสารส่งต่อ Developer)
 
-> สถานะ ณ **7 ธ.ค. 2569** · branch `feat/more-requirements` (ยังไม่ merge เข้า `main`)
+> สถานะ ณ **13 ธ.ค. 2569** · branch `feat/more-requirements` (push แล้ว ยังไม่ merge `main`) · เว็บเวอร์ชันนี้ deploy ขึ้น VPS แล้ว (9 ธ.ค.)
 > เอกสารชุดนี้คือ **ภาพปัจจุบันที่ถูกต้องที่สุด** ของโปรเจกต์ เขียนจากโค้ดจริง ถ้าขัดกับเอกสารเก่าใน `docs/` หรือรากโปรเจกต์ ให้ยึดชุดนี้
 
 ## ระบบนี้คืออะไร (สรุป 30 วินาที)
@@ -27,12 +27,18 @@
 | 8 | [08-credentials-and-security.md](08-credentials-and-security.md) | ก่อนจับ credential หรือย้ายเครื่อง |
 | 9 | [09-decisions-and-history.md](09-decisions-and-history.md) | อยากรู้ "ทำไมถึงทำแบบนี้" |
 | 10 | [10-status-and-roadmap.md](10-status-and-roadmap.md) | **ก่อนเริ่มงานต่อ**: อะไรเสร็จ อะไรค้าง อะไรห้ามทำ |
+| 11 | [11-deploy-vps-ssh.md](11-deploy-vps-ssh.md) | **deploy ขึ้น server ผ่าน SSH** (ขั้นตอนจริง + ย้อนกลับ) |
+| 12 | [12-known-issues.md](12-known-issues.md) | รายการปัญหาทั้งหมดพร้อม ID / ระดับ / ใครตัดสิน |
+| — | [`../CHANGELOG.md`](../CHANGELOG.md) | อะไรเปลี่ยนเมื่อไหร่ |
 
-## ⚠️ 3 เรื่องที่ต้องรู้ก่อนทำอะไร
+**Agent ที่มีเวลาน้อย:** อ่าน README นี้ → [10](10-status-and-roadmap.md) → [12](12-known-issues.md) → เอกสารเฉพาะเรื่องที่จะแก้ · ใช้คำตาม [`CONTEXT.md`](../CONTEXT.md) · บันทึก session log ทุกรอบ (Document Rules ใน `CLAUDE.md`)
+
+## ⚠️ เรื่องที่ต้องรู้ก่อนทำอะไร
 
 1. **ห้ามเปิด workflow 01 (ส่งอีเมลแจ้งเตือน) บนข้อมูลจริง** จนกว่าจะรัน `scripts/migrate-skip-r2.js --apply` — ถ้าเปิดตอนนี้จะส่งออก ~736 ฉบับในรอบเดียว (รายละเอียดใน [10-status-and-roadmap.md](10-status-and-roadmap.md))
-2. **ตอนนี้เว็บชี้แท็บทดสอบ** (`SHEET_NAME=Master_Data_Test` ใน `sheets-app/server/.env`) แต่ไฟล์ workflow ชี้ `Master_Data` — สองฝั่งใช้คนละแท็บ
-3. **Login ของเว็บใช้แค่อีเมล ไม่มีรหัสผ่าน** — ห้ามเปิดเว็บสู่อินเทอร์เน็ตโดยไม่มีชั้นป้องกันเพิ่ม ([08](08-credentials-and-security.md))
+2. **เครื่องพัฒนาชี้แท็บทดสอบ** (`SHEET_NAME=Master_Data_Test` ใน `sheets-app/server/.env`) แต่ไฟล์ workflow และ server ชี้ `Master_Data` · ทุกที่ใช้ **ไฟล์ชีตเดียวกัน (ข้อมูลจริง)** และกล่องจดหมายเดียวกัน → ห้ามเปิด workflow ทั้ง local และ server พร้อมกัน
+3. **Login ของเว็บใช้แค่อีเมล ไม่มีรหัสผ่าน** และ production เปิดสู่อินเทอร์เน็ตแล้วโดยเจ้าของยอมรับความเสี่ยง (I-01) — อย่าเพิ่มผู้ใช้ใน `USER_ACCESS` โดยไม่จำเป็น ([08](08-credentials-and-security.md))
+4. **ห้าม `n8n import:workflow` บน server** — workflow บน server มี id ไม่ตรงกับไฟล์ อัปเดตผ่านหน้าจอ n8n ([11](11-deploy-vps-ssh.md))
 
 ## แผนที่เอกสารทั้งโปรเจกต์
 
@@ -45,10 +51,13 @@
 | `SETUP_AND_MAINTENANCE_GUIDE.md` | ส่วนใหญ่ใช้ได้ | ผิดเรื่องรอบของ workflow 01 (จริงคือทุกชั่วโมง) และอ้างชีต `Master_Data` แบบเก่า |
 | `docs/CUSTOMER_HANDOVER_CHECKLIST.md`, `docs/ACCOUNT_PREPARATION_GUIDE.md` | ใช้ได้ | ขั้นตอนย้ายบัญชีไปฝั่งลูกค้า (ขาด `FORWARD_ROUTE` และ `SHEET_NAME`) |
 | `docs/PROJECT_HANDOVER_AND_MIGRATION_GUIDE.md` | **ล้าสมัย** | อ้าง Spreadsheet เก่าและคอลัมน์ A:Q |
+| `CHANGELOG.md` | **ปัจจุบัน** | ประวัติการเปลี่ยนแปลงตามรุ่น |
+| `deploy/vps/` | **ปัจจุบัน** | `deploy-update.sh`, `check-env.js`, Caddy config, `.env.example` ของ VPS |
+| `Jenkinsfile` | ไม่ได้ใช้กับ VPS ปัจจุบัน | ดู I-30 |
 | `docs/management_web_plan_and_questions.md`, `docs/flow_specification.md` | ประวัติ | แผน/สเปกตั้งต้น ใช้ดูที่มาเท่านั้น |
-| `AGENTS.md`, `GEMINI.md`, `CLAUDE.md` | คำสั่งสำหรับ AI agent | มี Document Rules ที่ต้องทำตาม |
+| `AGENTS.md`, `GEMINI.md`, `CLAUDE.md` | คำสั่งสำหรับ AI agent (สเปกตั้งต้น) | หัวข้อ "อ่านก่อน" ชี้มาที่ archive · มี Document Rules ที่ต้องทำตาม · สเปกส่วนอื่นเก่ากว่าโค้ดจริง |
 
 ## รายงานประกอบ
 
 - `reports/AutoMail-รายงานความคืบหน้า.pdf` — สถานะ requirement รอบล่าสุด (A4 แนวนอน)
-- คู่มือการใช้งานพร้อมภาพหน้าจอ (PDF + HTML ต้นฉบับ) อยู่ที่ `.claude/artifacts/` — **ไม่ได้ commit** เพราะมีภาพที่มีข้อมูลลูกค้าจริง 1 ภาพ ขอไฟล์จากเจ้าของโปรเจกต์
+- คู่มือการใช้งานพร้อมภาพหน้าจอ (PDF + HTML ต้นฉบับ) อยู่ที่ `.claude/artifacts/` — **ห้าม commit ภาพหน้าจอขึ้น repo** (เจ้าของสั่ง + มีข้อมูลลูกค้าจริง, โฟลเดอร์ถูก `.gitignore` แล้ว) ขอไฟล์จากเจ้าของโปรเจกต์

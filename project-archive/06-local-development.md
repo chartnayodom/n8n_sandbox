@@ -9,7 +9,7 @@
 ## ติดตั้ง
 ```bash
 git clone <repo> && cd n8n_sandbox
-git checkout feat/more-requirements     # งานล่าสุดยังไม่ merge
+git checkout feat/more-requirements     # งานล่าสุด (push แล้ว ยังไม่ merge main)
 npm install                             # n8n 2.8.4 (ราก)
 ```
 วาง `sheets-app/server/.env` (ตัวอย่างที่ `sheets-app/server/.env.example`):
@@ -41,6 +41,20 @@ cd sheets-app/client && npm run lint && npm run build            # client
 node scripts/workflow-tests/a2_test.js workflows/R3pXov64UiK0AkDL.json workflows/AutoMailOutbound.json   # Code node ของ n8n
 ```
 ทดสอบผ่านหน้าเว็บจริง: ใช้แท็บ `Master_Data_Test` (ทุกแถวมีอีเมลทดสอบ) — Broadcast/ทำสัญญาบนแท็บนี้ไม่กระทบลูกค้าจริง แต่ log ไปลง `Email_Logs` ตัวจริง
+
+## ทดสอบ n8n แบบครบวงจรบนเครื่อง (ทำแล้ว 7–8 ธ.ค. ดู [session](../docs/sessions/2026-12-08-n8n-local-test.md))
+
+workflow ใน repo ชี้ `Master_Data` (ข้อมูลจริง) — ห้าม Active ตรงๆ บน local ทำสำเนาทดสอบแทน:
+1. **ปิด workflow บน server ที่อ่านกล่อง/ชีตเดียวกันก่อน** (ไม่งั้นประมวลผลอีเมลซ้ำ)
+2. คัดลอก JSON ทั้งสองไปไว้นอก repo → แทน `"value": "Master_Data"` ของ node Google Sheets เป็น `Master_Data_Test` → ต่อท้าย Code node `Filter …` ของ WF01 ให้ `return results.slice(0, 3);` (จำกัดจำนวนส่ง) → ตั้งชื่อ `[TEST TAB] …`
+3. `npx n8n import:workflow --input=<ไฟล์สำเนา>` → เปิด n8n (`npm start`) → Active
+4. (ถ้าทดสอบ Forward Route) เพิ่มแถว `FORWARD_ROUTE` ชั่วคราวในชีต config
+5. ส่งอีเมลทดสอบเข้ากล่องกลาง: มี prefix+ไฟล์แนบ → Forwarded · ไม่มีไฟล์ → Needs Review "ไม่มีไฟล์แนบ" · รูปฝังอย่างเดียว → Needs Review · ตอบกลับ R1 → Forwarded · ตอบกลับ Broadcast → Needs Review · ผู้ส่งไม่รู้จัก → Needs Review · ไม่มี prefix → Needs Review · ประเภทไม่มี route → `insurance_email`
+6. **เก็บกวาด**: หยุด n8n → `npm run import:workflows` (ทับสำเนาด้วยไฟล์ใน repo, ทุกตัวจะ inactive) → ลบ route ทดสอบ → ลบแถวทดสอบใน `Email_Logs` (ตรวจ `Log_ID` แถวแรก/สุดท้ายก่อนลบ)
+
+ข้อควรรู้:
+- กล่องจดหมายกลางตอนนี้เป็นกล่องส่วนตัว — อีเมลทั่วไปจะถูกบันทึกเป็น Needs Review ระหว่างทดสอบ (I-11) ลบทิ้งตอนเก็บกวาด
+- **AI agent**: process ที่ agent รันแบบ background อาจไม่มี DNS (`ENOTFOUND imap.gmail.com`) → เปิด n8n ในหน้าต่าง PowerShell ที่มองเห็นได้ (`Start-Process powershell -ArgumentList '-NoExit','-Command','npm start'`) และอ่านชีตด้วยคำสั่ง foreground
 
 ## สคริปต์ใน `scripts/`
 

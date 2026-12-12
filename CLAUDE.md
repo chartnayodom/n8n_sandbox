@@ -1,5 +1,9 @@
 # Project Specification: n8n Auto-Email & Google Sheets Automation
 
+> **อ่านก่อน — สถานะจริงของโปรเจกต์ (ธ.ค. 2569):** สเปกด้านล่างคือสเปกตั้งต้น ระบบจริงขยายไปมากแล้ว (เว็บ sheets-app, Inbound Router, Forward Route, Broadcast, ชีตของฝั่งธุรกิจ)
+> เริ่มที่ `project-archive/README.md` → `project-archive/10-status-and-roadmap.md` → `project-archive/12-known-issues.md` · deploy ขึ้น VPS: `project-archive/11-deploy-vps-ssh.md` · ประวัติ: `CHANGELOG.md` · ศัพท์: `CONTEXT.md`
+> ⛔ ห้ามเปิด workflow 01 บนข้อมูลจริง (จะส่ง ~736 ฉบับ) · ห้าม `n8n import:workflow` บน server · ห้าม commit ภาพหน้าจอ / `.env` / ข้อมูลลูกค้า
+
 ## 1. Role & Objective for Gemini Agent
 You are an AI Coding Agent assisting with the setup, local development, containerization, and CI/CD deployment of an **n8n** workflow automation system.
 - **Core Business Logic:**
