@@ -1,6 +1,7 @@
 const { google } = require('googleapis');
 const { fetchMailAttachments } = require('./mailbox');
 const { createMailer, smtpConfig } = require('./mailer');
+const { planMasterImport } = require('./masterExcel');
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 
 // ponytail: activity log อยู่ใน memory (หายเมื่อรีสตาร์ท, ไม่มีแท็บในชีต) ย้ายลงชีตเมื่อต้องการเก็บถาวร
@@ -216,13 +217,16 @@ const DATA_INCOMPLETE = 'ข้อมูลไม่ครบ';
 function isReadableDate(value) {
   const s = String(value || '').trim();
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  let d, mo;
-  if (m) { mo = +m[2]; d = +m[3]; }
+  let y, d, mo;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
   else if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/))) {
-    d = +m[1]; mo = +m[2];
+    d = +m[1]; mo = +m[2]; y = +m[3];
     if (mo > 12 && d <= 12) [d, mo] = [mo, d];
   } else return false;
-  return mo >= 1 && mo <= 12 && d >= 1 && d <= 31;
+  if (y > 2400) y -= 543;
+  if (y < 1900 || mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
 // Contact Email หลายอีเมล: รูปแบบมาตรฐาน "a@x.com, b@y.com" แยกด้วย split(',') → trim → ตัดค่าว่าง
@@ -488,6 +492,51 @@ async function contractMasterData(id, { policyNo, expiry } = {}) {
       dataIssues: dataIssues({ email: found.email, expiry })
     }
   };
+}
+
+// นำเข้า Master Data จากไฟล์ Excel/CSV (dryRun=true ไม่เขียนชีต, dryRun=false สูงสุด 2 writes: 1 append + 1 batchUpdate แบบ RAW)
+async function importMasterData(parsedRows, { dryRun = true, actor = 'Admin' } = {}) {
+  const master = await readMaster();
+  const plan = planMasterImport(master.rows, parsedRows, {
+    splitEmails,
+    normalizeEmails,
+    dataIssues,
+    resolveDataStatus,
+    CUSTOMER_STATUSES,
+    CONTRACTED
+  });
+
+  if (dryRun) {
+    return { success: true, dryRun: true, summary: plan.summary, preview: plan.preview, errors: plan.errors };
+  }
+
+  if (plan.creates.length > 0) {
+    const fieldAt = Object.fromEntries(Object.entries(master.col).map(([f, i]) => [i, f]));
+    const newRows = plan.creates.map(c => master.header.map((_, i) => (fieldAt[i] ? c.item[fieldAt[i]] : '')));
+    await master.sheets.spreadsheets.values.append({
+      spreadsheetId: SPREADSHEET_ID(),
+      range: `${MASTER_TAB}!A:${colLetter(master.header.length - 1)}`,
+      valueInputOption: 'RAW',
+      insertDataOption: 'INSERT_ROWS',
+      requestBody: { values: newRows }
+    });
+  }
+
+  if (plan.updates.length > 0) {
+    await writeMasterCells(
+      master,
+      plan.updates.map(u => ({ rowIndex: u.rowIndex, fields: u.fields })),
+      'RAW'
+    );
+  }
+
+  logActivity(
+    'MASTER_DATA_IMPORT',
+    `นำเข้า Excel: เพิ่มใหม่ ${plan.summary.create}, อัปเดต ${plan.summary.update}, ไม่เปลี่ยนแปลง ${plan.summary.unchanged}, ข้าม/ผิดพลาด ${plan.summary.error}`,
+    actor
+  );
+
+  return { success: true, dryRun: false, summary: plan.summary, preview: plan.preview, errors: plan.errors };
 }
 
 // ==========================================
@@ -873,7 +922,7 @@ async function saveTemplate(template) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: SPREADSHEET_ID(),
       range: `Templates!A${existing._rowIndex}:G${existing._rowIndex}`,
-      valueInputOption: 'USER_ENTERED',
+      valueInputOption: 'RAW',
       requestBody: { values: [updatedRow] }
     });
     logActivity('TEMPLATE_UPDATE', `แก้ไขเทมเพลต ${template.name || existing.id}`, 'Admin');
@@ -894,7 +943,7 @@ async function saveTemplate(template) {
     await sheets.spreadsheets.values.append({
       spreadsheetId: SPREADSHEET_ID(),
       range: 'Templates!A:G',
-      valueInputOption: 'USER_ENTERED',
+      valueInputOption: 'RAW',
       requestBody: { values: [newRow] }
     });
     logActivity('TEMPLATE_CREATE', `สร้างเทมเพลตใหม่ ${newRow[1]} (${newRow[0]})`, 'Admin');
@@ -964,12 +1013,19 @@ module.exports = {
   getMasterData,
   readMaster,
   writeMasterCells,
+  MASTER_FIELDS,
+  CUSTOMER_STATUSES,
+  CONTRACTED,
+  splitEmails,
   emailsValid,
   normalizeEmails,
+  dataIssues,
+  resolveDataStatus,
   addMasterData,
   updateMasterData,
   renewMasterData,
   contractMasterData,
+  importMasterData,
   broadcast,
   getEmailLogs,
   getEmailBody,

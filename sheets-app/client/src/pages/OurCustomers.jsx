@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { CONTRACT_STATUS, expiryMonthKey } from '../lib/customers';
 import ExpiryMonthCards from '../components/ExpiryMonthCards';
 import BroadcastComposer from '../components/BroadcastComposer';
 import EmailList from '../components/EmailList';
+import ColumnFilterRow, { useColumnFilters } from '../components/ColumnFilterRow';
 
 // Our Customers (ลูกค้าของฉัน): ลูกค้าที่ Customer Status = ทำสัญญาแล้ว + เลือกหลายรายเพื่อ Broadcast
 export default function OurCustomers({ masterData, todayIso, canEdit, templates, api, showToast, onSent }) {
@@ -12,14 +13,27 @@ export default function OurCustomers({ masterData, todayIso, canEdit, templates,
   const [selected, setSelected] = useState(() => new Set());
   const [composing, setComposing] = useState(false);
 
-  const ours = masterData.filter(m => m.customerStatus === CONTRACT_STATUS);
+  const ours = useMemo(() => masterData.filter(m => m.customerStatus === CONTRACT_STATUS), [masterData]);
   const types = [...new Set(ours.map(m => m.type).filter(Boolean))];
+  const columns = useMemo(() => [
+    ...(canEdit ? [{ key: '_select', type: 'none', className: 'pl-5 w-10' }] : []),
+    { key: 'customerCode', type: 'text', placeholder: 'รหัส...', accessor: m => m.customerCode || m.id, className: canEdit ? '' : 'pl-5' },
+    { key: 'name', type: 'text', placeholder: 'ชื่อลูกค้า...' },
+    { key: 'email', type: 'text', placeholder: 'อีเมล...' },
+    { key: 'type', type: 'select', placeholder: 'ทุกประเภท' },
+    { key: 'policy', type: 'text', placeholder: 'เลขกรมธรรม์...' },
+    { key: 'expiry', type: 'text', placeholder: 'วันหมดอายุ...' },
+    { key: 'dataStatus', type: 'select', placeholder: 'ทุกสถานะ', className: 'pr-5' }
+  ], [canEdit]);
+  const colFilters = useColumnFilters(columns);
+
   const q = query.trim().toLowerCase();
-  const rows = ours.filter(m =>
+  const baseRows = ours.filter(m =>
     (!typeFilter || m.type === typeFilter) &&
     (!month || expiryMonthKey(m.expiry, todayIso) === month) &&
     (!q || [m.customerCode, m.name, m.email, m.policy, m.phone].join(' ').toLowerCase().includes(q))
   );
+  const rows = colFilters.apply(baseRows);
   const recipients = ours.filter(m => selected.has(m.id));
   const allRowsSelected = rows.length > 0 && rows.every(m => selected.has(m.id));
   const toggle = id => setSelected(s => {
@@ -89,6 +103,14 @@ export default function OurCustomers({ masterData, todayIso, canEdit, templates,
               <th className="p-3.5">วันหมดอายุ</th>
               <th className="p-3.5 text-center pr-5">สถานะข้อมูล</th>
             </tr>
+            <ColumnFilterRow
+              columns={columns}
+              rows={ours}
+              filters={colFilters.filters}
+              onChange={colFilters.setFilter}
+              onClear={colFilters.clearFilters}
+              activeCount={colFilters.activeCount}
+            />
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map(m => (

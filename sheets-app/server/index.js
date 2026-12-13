@@ -18,6 +18,7 @@ const {
   updateMasterData,
   renewMasterData,
   contractMasterData,
+  importMasterData,
   broadcast,
   getEmailLogs,
   getEmailBody,
@@ -36,6 +37,7 @@ const {
   getActivityLogs
 } = require('./googleSheets');
 const { openMailAttachment } = require('./mailbox');
+const { EXPORT_COLUMNS, buildMasterWorkbook, parseMasterExcel } = require('./masterExcel');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -121,7 +123,7 @@ app.use('/api', async (req, res, next) => {
   if (ADMIN_ONLY.test(req.path) && s.role !== 'Admin') {
     return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้น' });
   }
-  if (s.role === 'Viewer' && req.method !== 'GET' && !req.path.startsWith('/auth/')) {
+  if (s.role === 'Viewer' && req.method !== 'GET' && !req.path.startsWith('/auth/') && req.path !== '/master-data/export') {
     return res.status(403).json({ error: 'สิทธิ์ Viewer ดูข้อมูลได้อย่างเดียว' });
   }
   next();
@@ -169,6 +171,76 @@ app.post('/api/master-data', async (req, res) => {
   } catch (err) {
     console.error('Error adding master data:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ดาวน์โหลดไฟล์ตัวอย่าง .xlsx (19 คอลัมน์ระบบ + แถวหัวไทย + 1 แถวตัวอย่าง)
+app.get('/api/master-data/import-template', async (req, res) => {
+  try {
+    const buf = await buildMasterWorkbook([], { templateOnly: true });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="master-data-template.xlsx"');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buf);
+  } catch (err) {
+    console.error('Error building master data template:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ส่งออก Master Data เป็น .xlsx (รองรับ { rows } สำหรับส่งออกรายการที่กรองอยู่ทันที หรือ { ids } / ว่างสำหรับดึงจากชีต)
+app.post('/api/master-data/export', async (req, res) => {
+  try {
+    let data;
+    if (Array.isArray(req.body?.rows) && req.body.rows.length > 0) {
+      data = req.body.rows.map(r => {
+        const clean = {};
+        for (const col of EXPORT_COLUMNS) clean[col.field] = String(r?.[col.field] ?? '');
+        return clean;
+      });
+    } else {
+      data = await getMasterData();
+      if (Array.isArray(req.body?.ids) && req.body.ids.length > 0) {
+        const idSet = new Set(req.body.ids.map(x => String(x)));
+        data = data.filter(r => idSet.has(String(r.id)));
+      }
+    }
+    const buf = await buildMasterWorkbook(data, { templateOnly: false });
+    const dateStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="master-data-${dateStr}.xlsx"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buf);
+  } catch (err) {
+    console.error('Error exporting master data:', err);
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+// นำเข้า Master Data จาก .xlsx / .csv (Viewer ถูกบล็อกโดย middleware ด้านบน)
+const IMPORT_MAX_BYTES = 20 * 1024 * 1024;
+app.post('/api/master-data/import', async (req, res) => {
+  try {
+    const { fileBase64, fileName = '', dryRun = true } = req.body || {};
+    if (!fileBase64 || typeof fileBase64 !== 'string') {
+      return res.status(400).json({ error: 'กรุณาเลือกไฟล์สำหรับนำเข้า' });
+    }
+    const cleanBase64 = fileBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    if (!cleanBase64) return res.status(400).json({ error: 'ไฟล์ว่างเปล่า' });
+
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length === 0) return res.status(400).json({ error: 'ไฟล์ว่างเปล่า' });
+    if (buffer.length > IMPORT_MAX_BYTES) return res.status(400).json({ error: 'ขนาดไฟล์ต้องไม่เกิน 20MB' });
+
+    const parsed = await parseMasterExcel(buffer, fileName);
+    const result = await importMasterData(parsed.rows, {
+      dryRun: Boolean(dryRun),
+      actor: req.user?.name || req.user?.email || 'Admin'
+    });
+    res.json({ ...result, unknownHeaders: parsed.unknownHeaders });
+  } catch (err) {
+    console.error('Error importing master data:', err);
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 

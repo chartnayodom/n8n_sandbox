@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
+import ColumnFilterRow, { useColumnFilters } from './ColumnFilterRow';
 
 const EMAIL_RE = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 const EMPTY = { type: '', emails: '', description: '' };
@@ -7,6 +8,15 @@ const EMPTY = { type: '', emails: '', description: '' };
 export default function ForwardRoutes({ routes, typeOptions, api, showToast, onSaved }) {
   const [form, setForm] = useState(null); // null = ปิด modal
   const [editing, setEditing] = useState(false);
+
+  const columns = useMemo(() => [
+    { key: 'type', type: 'select', placeholder: 'ทุกประเภท' },
+    { key: 'emails', type: 'text', placeholder: 'กรองอีเมล...' },
+    { key: 'description', type: 'text', placeholder: 'กรองคำอธิบาย...' },
+    { key: '_actions', type: 'none', className: 'text-right' }
+  ], []);
+  const colFilters = useColumnFilters(columns);
+  const filteredRoutes = colFilters.apply(routes);
 
   const open = r => {
     setEditing(!!r);
@@ -79,9 +89,17 @@ export default function ForwardRoutes({ routes, typeOptions, api, showToast, onS
             <th className="p-3">คำอธิบาย</th>
             <th className="p-3 text-right">จัดการ</th>
           </tr>
+          <ColumnFilterRow
+            columns={columns}
+            rows={routes}
+            filters={colFilters.filters}
+            onChange={colFilters.setFilter}
+            onClear={colFilters.clearFilters}
+            activeCount={colFilters.activeCount}
+          />
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {routes.map(r => (
+          {filteredRoutes.map(r => (
             <tr key={r.type} className="hover:bg-slate-50/50">
               <td className="p-3 font-bold text-slate-800">{r.type}</td>
               <td className="p-3 font-mono text-slate-700 break-all">{r.emails}</td>
@@ -92,8 +110,10 @@ export default function ForwardRoutes({ routes, typeOptions, api, showToast, onS
               </td>
             </tr>
           ))}
-          {!routes.length && (
-            <tr><td colSpan={4} className="p-4 text-center text-slate-400">ยังไม่มี Forward Route ทุกประเภทส่งไปที่อีเมลผู้รับเริ่มต้น</td></tr>
+          {!filteredRoutes.length && (
+            <tr><td colSpan={4} className="p-4 text-center text-slate-400">
+              {routes.length ? 'ไม่พบรายการตามตัวกรอง' : 'ยังไม่มี Forward Route ทุกประเภทส่งไปที่อีเมลผู้รับเริ่มต้น'}
+            </td></tr>
           )}
         </tbody>
       </table></div>

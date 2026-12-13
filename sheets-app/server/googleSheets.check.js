@@ -44,15 +44,27 @@ const write = (range, vals) => {
 };
 let appendCalls = 0;
 const appendRanges = [];
+const writeOptions = [];
 const values = {
   get: async ({ range }) => {
     const { tab, r0, r1, c0, c1 } = parse(range);
     const grid = [headers[tab] || [], ...tabs[tab]];
     return { data: { values: grid.slice(r0 - 1, r1).map(r => [...r].slice(c0, c1 + 1)) } };
   },
-  append: async ({ range, requestBody }) => { appendCalls++; appendRanges.push(range); tabs[tabOf(range)].push(...requestBody.values); },
-  update: async ({ range, requestBody }) => write(range, requestBody.values),
-  batchUpdate: async ({ requestBody }) => requestBody.data.forEach(d => write(d.range, d.values)),
+  append: async ({ range, valueInputOption, requestBody }) => {
+    appendCalls++;
+    appendRanges.push(range);
+    writeOptions.push({ op: 'append', tab: tabOf(range), valueInputOption });
+    tabs[tabOf(range)].push(...requestBody.values);
+  },
+  update: async ({ range, valueInputOption, requestBody }) => {
+    writeOptions.push({ op: 'update', tab: tabOf(range), valueInputOption });
+    write(range, requestBody.values);
+  },
+  batchUpdate: async ({ requestBody }) => {
+    writeOptions.push({ op: 'batchUpdate', tab: tabOf(requestBody.data[0]?.range || ''), valueInputOption: requestBody.valueInputOption });
+    requestBody.data.forEach(d => write(d.range, d.values));
+  },
   clear: async ({ range }) => { tabs[tabOf(range)][parse(range).r0 - 2] = []; }
 };
 require.cache[require.resolve('googleapis')] = {
@@ -252,6 +264,129 @@ const DEFAULT_STATUS = 'ขอข้อมูล ยังไม่ได้จ�
   assert.ok(masterWrites.length > 0);
   masterWrites.forEach(r => assert.match(r, /^Master_Data![A-Z]+\d+$/));
   assert.deepStrictEqual(BIZ.map(h => cell('1', h)), BIZ.map(h => `biz-${h}`));
+
+  // 14. saveTemplate uses valueInputOption: 'RAW' (both update and append)
+  const tplOptsBefore = writeOptions.length;
+  await g.saveTemplate({ id: 'TPL-01', name: 'a', subject: '=RAW_TEST', htmlContent: '<div>=1+1</div>' });
+  await g.saveTemplate({ name: 'new-tpl', subject: 's', htmlContent: '<p>hi</p>' });
+  const tplOpts = writeOptions.slice(tplOptsBefore).filter(o => o.tab === 'Templates');
+  assert.deepStrictEqual(tplOpts.map(o => [o.op, o.valueInputOption]), [['update', 'RAW'], ['append', 'RAW']]);
+
+  // 15. masterExcel: template + xlsx round-trip + csv BOM + date normalization
+  const ExcelJS = require('exceljs');
+  const mx = require('./masterExcel');
+
+  const tplBuf = await mx.buildMasterWorkbook([], { templateOnly: true });
+  const parsedTpl = await mx.parseMasterExcel(tplBuf, 'master-data-template.xlsx');
+  assert.strictEqual(parsedTpl.rows.length, 1);
+  assert.strictEqual(parsedTpl.rows[0].phone, '0812345678');
+  assert.strictEqual(parsedTpl.rows[0].expiry, '2027-06-30');
+  assert.strictEqual(parsedTpl.rows[0]._sourceRow, 3);
+  assert.deepStrictEqual(parsedTpl.unknownHeaders, []);
+
+  // Round-trip all 19 fields including leading-zero phone, multi-email, formula-like string
+  const sampleExport = [{
+    id: '1', customerCode: 'CUS-2025-000041', name: 'บริษัท ทดสอบ', email: 'a@x.co, b@x.co',
+    phone: '0891234567', type: 'ประกันสุขภาพกลุ่ม', policy: 'POL-001', expiry: '2027-03-01',
+    dataStatus: 'Valid', reviewReason: '', mailR1Status: 'Sent', mailR1Date: '2026-09-01',
+    mailR2Status: 'Pending', mailR2Date: '', customerStatus: 'ทำสัญญาแล้ว',
+    nextFollowup: '2026-12-25', assignedAgent: 'agent-1', notes: '=SUM(A1)', currentInsurer: 'AIA'
+  }];
+  const expBuf = await mx.buildMasterWorkbook(sampleExport);
+  const parsedExp = await mx.parseMasterExcel(expBuf, 'export.xlsx');
+  assert.strictEqual(parsedExp.rows.length, 1);
+  for (const col of mx.EXPORT_COLUMNS) {
+    assert.strictEqual(parsedExp.rows[0][col.field], sampleExport[0][col.field], `round-trip mismatch on ${col.field}`);
+  }
+
+  // Excel Date object, serial number, BE date, hyperlink email, uncalculated formula, unknown business header
+  const wbDates = new ExcelJS.Workbook();
+  const wsDates = wbDates.addWorksheet('Sheet1');
+  wsDates.addRow(['Customer_Name', 'Email', 'Expiry_Date', 'Next_Followup_Date', 'Notes', 'Title']);
+  wsDates.addRow(['ชื่อลูกค้า', 'อีเมล', 'วันที่สิ้นสุดความคุ้มครอง', 'วันที่ติดต่อครั้งถัดไป', 'บันทึกเพิ่มเติม', 'คำนำหน้า']);
+  wsDates.addRow(['ราย 1', { text: 'link@x.co', hyperlink: 'mailto:link@x.co' }, new Date(Date.UTC(2027, 4, 15)), 46082, { formula: 'SUM(A1:A2)' }, 'คุณ']);
+  wsDates.addRow(['ราย 2', 'be@x.co', '01/03/2570', '2569-12-31', { formula: '1+1', result: 2 }, 'บจก.']);
+  wsDates.addRow(['', '', '', '', '', '']); // empty mapped row -> skipped
+  const parsedDates = await mx.parseMasterExcel(Buffer.from(await wbDates.xlsx.writeBuffer()), 'dates.xlsx');
+  assert.deepStrictEqual(parsedDates.unknownHeaders, ['Title']);
+  assert.strictEqual(parsedDates.rows.length, 2);
+  assert.deepStrictEqual([parsedDates.rows[0].email, parsedDates.rows[0].expiry, parsedDates.rows[0].nextFollowup, parsedDates.rows[0].notes], ['link@x.co', '2027-05-15', '2026-03-01', '']);
+  assert.deepStrictEqual([parsedDates.rows[1].expiry, parsedDates.rows[1].nextFollowup, parsedDates.rows[1].notes], ['2027-03-01', '2026-12-31', '2']);
+
+  // CSV with UTF-8 BOM, Thai Row 2 header, quoted multi-email
+  const csvStr = '\uFEFFID,Customer_Name,Email,Expiry_Date\r\nลำดับ (Index),ชื่อลูกค้า,อีเมล,วันที่สิ้นสุดความคุ้มครอง\r\n,"บ. ซีเอสวี","c1@x.co, c2@x.co",15/08/2570\r\n,,,\r\n';
+  const parsedCsv = await mx.parseMasterExcel(Buffer.from(csvStr, 'utf8'), 'upload.csv');
+  assert.strictEqual(parsedCsv.rows.length, 1);
+  assert.deepStrictEqual([parsedCsv.rows[0].name, parsedCsv.rows[0].email, parsedCsv.rows[0].expiry, parsedCsv.rows[0]._sourceRow],
+    ['บ. ซีเอสวี', 'c1@x.co, c2@x.co', '2027-08-15', 3]);
+  await assert.rejects(mx.parseMasterExcel(Buffer.from('abc'), 'old.xls'), e => e.status === 400);
+
+  // 16. importMasterData: dry-run (0 writes) + apply (<=2 writes, RAW, preserves Mail_R1/R2 & T..AM, enforces all invariants)
+  const importRows = [
+    // Update by ID (row 1 is contracted): keeps ทำสัญญาแล้ว when unchanged, updates notes & formula text, NEVER overwrites Mail_R1_Status!
+    { _sourceRow: 3, _presentFields: ['id', 'notes', 'customerStatus', 'mailR1Status'], id: '1', notes: '=1+1', customerStatus: 'ทำสัญญาแล้ว', mailR1Status: 'HACKED' },
+    // Update by Customer_ID (case-insensitive) with 0 changes -> unchanged
+    { _sourceRow: 4, _presentFields: ['customerCode', 'notes'], customerCode: `cus-${year}-000042`, notes: 'n2' },
+    // Update existing non-contracted row 3 attempting to set ทำสัญญาแล้ว -> ERROR
+    { _sourceRow: 5, _presentFields: ['id', 'customerStatus'], id: '3', customerStatus: 'ทำสัญญาแล้ว' },
+    // Create valid new row (client id/customerCode ignored; allocated sequentially)
+    { _sourceRow: 6, _presentFields: ['id', 'customerCode', 'name', 'email', 'expiry', 'customerStatus'], id: '9999', customerCode: 'FAKE-1', name: 'ใหม่ 1', email: ' NEW1@imp.co ', expiry: future, customerStatus: 'ทำข้อเสนอ' },
+    // Create duplicate email within same import file -> ERROR (must NOT consume ID/Customer_ID)
+    { _sourceRow: 7, _presentFields: ['name', 'email', 'expiry'], name: 'ซ้ำในไฟล์', email: 'new1@imp.co', expiry: future },
+    // Create duplicate email vs existing Master_Data -> ERROR
+    { _sourceRow: 8, _presentFields: ['name', 'email', 'expiry'], name: 'ซ้ำในชีต', email: 'OLD@z.co', expiry: future },
+    // Create empty email -> ERROR
+    { _sourceRow: 9, _presentFields: ['name', 'email'], name: 'ไม่มีเมล', email: ' , ' },
+    // Create attempting ทำสัญญาแล้ว -> ERROR
+    { _sourceRow: 10, _presentFields: ['name', 'email', 'customerStatus'], name: 'ห้ามทำสัญญา', email: 'nope@imp.co', customerStatus: 'ทำสัญญาแล้ว' },
+    // Create with invalid calendar date -> allowed, auto-flagged ข้อมูลไม่ครบ with Review_Reason
+    { _sourceRow: 11, _presentFields: ['name', 'email', 'expiry'], name: 'วันผิด', email: 'new2@imp.co', expiry: '2026-02-31' },
+    // Duplicate match of ID 1 in same import file -> ERROR
+    { _sourceRow: 12, _presentFields: ['id', 'notes'], id: '1', notes: 'dup' }
+  ];
+
+  const appendsBeforeDry = appendCalls;
+  const writesBeforeDry = masterWrites.length;
+  const dryRes = await g.importMasterData(importRows, { dryRun: true, actor: 'Tester' });
+  assert.strictEqual(dryRes.dryRun, true);
+  assert.strictEqual(appendCalls, appendsBeforeDry, 'dryRun must not append');
+  assert.strictEqual(masterWrites.length, writesBeforeDry, 'dryRun must not write');
+  assert.deepStrictEqual(dryRes.summary, { total: 10, create: 2, update: 1, unchanged: 1, error: 6 });
+  assert.strictEqual(dryRes.errors.length, 6);
+  assert.match(dryRes.errors[0].reason, /ปุ่ม "ทำสัญญาแล้ว"/);
+  assert.match(dryRes.errors[1].reason, /ซ้ำกับ ไฟล์นำเข้าแถว 6/);
+  assert.match(dryRes.errors[2].reason, /ซ้ำกับ Master Data \(ID 1\)/);
+  assert.match(dryRes.errors[3].reason, /กรุณาระบุอีเมล/);
+  assert.match(dryRes.errors[4].reason, /ปุ่ม "ทำสัญญาแล้ว"/);
+  assert.match(dryRes.errors[5].reason, /รายการซ้ำกันในไฟล์นำเข้า/);
+
+  // Apply import (dryRun: false)
+  const optsBeforeImp = writeOptions.length;
+  const mailR1Before = cell('1', 'Mail_R1_Status');
+  const applyRes = await g.importMasterData(importRows, { dryRun: false, actor: 'Tester' });
+  assert.strictEqual(applyRes.dryRun, false);
+  assert.deepStrictEqual(applyRes.summary, dryRes.summary);
+
+  const impOpts = writeOptions.slice(optsBeforeImp).filter(o => o.tab === M);
+  assert.deepStrictEqual(impOpts.map(o => [o.op, o.valueInputOption]), [['append', 'RAW'], ['batchUpdate', 'RAW']]);
+
+  // Verify updated row 1: notes changed, Mail_R1_Status & Customer_Status & business cols T..AM intact
+  assert.strictEqual(cell('1', 'Notes'), '=1+1');
+  assert.strictEqual(cell('1', 'Mail_R1_Status'), mailR1Before);
+  assert.strictEqual(cell('1', 'Customer_Status'), 'ทำสัญญาแล้ว');
+  assert.deepStrictEqual(BIZ.map(h => cell('1', h)), BIZ.map(h => `biz-${h}`));
+
+  // Verify created rows 5 & 6: sequential ID & Customer_ID (errored rows didn't waste numbers), business cols blank
+  assert.deepStrictEqual(cells('5', 'Customer_ID', 'Customer_Name', 'Email', 'Data_Status', 'Customer_Status'),
+    [`CUS-${year}-000045`, 'ใหม่ 1', 'NEW1@imp.co', 'Valid', 'ทำข้อเสนอ']);
+  assert.deepStrictEqual(BIZ.map(h => cell('5', h)), BIZ.map(() => ''));
+  assert.deepStrictEqual(cells('6', 'Customer_ID', 'Email', 'Data_Status', 'Review_Reason'),
+    [`CUS-${year}-000046`, 'new2@imp.co', 'ข้อมูลไม่ครบ', 'รูปแบบวันหมดอายุไม่ถูกต้อง']);
+  assert.strictEqual(g.getActivityLogs()[0].action, 'MASTER_DATA_IMPORT');
+  assert.strictEqual(g.getActivityLogs()[0].user, 'Tester');
+
+  // Re-verify single-cell invariant across ALL Master_Data writes including import
+  masterWrites.forEach(r => assert.match(r, /^Master_Data![A-Z]+\d+$/));
 
   console.log('googleSheets.check: all passed');
 })().catch(e => { console.error(e); process.exit(1); });

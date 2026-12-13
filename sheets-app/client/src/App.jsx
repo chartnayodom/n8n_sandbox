@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
-import { CONTRACT_STATUS, toIsoDate, expiryMonthKey, splitEmails, emailListError } from './lib/customers';
+import { CONTRACT_STATUS, bangkokTodayIso, DUE_ORDER, classifyCallQueue, expiryMonthKey, splitEmails, emailListError } from './lib/customers';
+import { DEFAULT_SIMPLE, buildHtmlFromSimple, extractSimpleFromHtml, extractBestEffortFromHtml } from './lib/templateHtml';
 import { usePage } from './lib/paging';
 import ExpiryMonthCards from './components/ExpiryMonthCards';
 import ContractModal from './components/ContractModal';
 import Pager from './components/Pager';
 import EmailList from './components/EmailList';
 import ForwardRoutes from './components/ForwardRoutes';
+import ColumnFilterRow, { useColumnFilters } from './components/ColumnFilterRow';
+import MasterExcelModal from './components/MasterExcelModal';
 import OurCustomers from './pages/OurCustomers';
 
 const INSURANCE_TYPES = ['ประกันสุขภาพกลุ่ม', 'ประกันชีวิตกลุ่ม', 'ประกันอุบัติเหตุกลุ่ม'];
@@ -27,7 +30,6 @@ const CUSTOMER_STATUS_BADGES = {
 };
 const isClosedStatus = s => s === 'ไม่ทำสัญญา' || (s || '').includes('ปิดงาน'); // หยุดทุกรอบ (ค่าเดิม 'ปิดงาน' ยังนับ)
 const isMailSent = status => ['Sent', 'สำเร็จ'].includes((status || '').trim());
-const DUE_ORDER = { OVERDUE: 0, TODAY: 1, NEVER: 2, LATER: 3, NONE: 4 };
 const customerCode = c => c.customerCode || c.id; // รหัสลูกค้า (Customer_ID) ไม่มี = ใช้ ID
 // ข้อมูลไม่ครบ = ไม่ส่งอีเมลแจ้งเตือน (ระบบตั้งเอง หรือ server แนบ dataIssues มา)
 const isIncomplete = item => item.dataStatus === 'ข้อมูลไม่ครบ' || (item.dataIssues || []).length > 0;
@@ -78,22 +80,84 @@ const Icon = ({ name, size = 16, className }) => (
 const listTime = ts => {
   const m = String(ts || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})/);
   if (!m) return ts || '';
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+  const today = bangkokTodayIso();
   if (`${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` === today) return `${m[4].padStart(2, '0')}:${m[5]}`;
   return new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
 };
 
-// ค่าเริ่มต้นของโหมดแก้ไขแบบง่าย (ใช้ตอนสร้างใหม่ และตอนแถวในชีตยังไม่มี HTML_Content)
-const DEFAULT_SIMPLE = {
-  title: 'แจ้งข้อมูลการทำประกันภัย',
-  titleColor: '#2563eb',
-  greeting: 'เรียน คุณ {{customerName}},',
-  messageBody: 'ระบบได้รับข้อมูลการจองทำประกันภัยของท่านเรียบร้อยแล้ว รายละเอียดความคุ้มครองและเอกสารประกอบมีดังต่อไปนี้ หากมีข้อสงสัยหรือต้องการสอบถามเพิ่มเติม สามารถติดต่อเจ้าหน้าที่ได้ตลอดเวลา ขอบคุณค่ะ',
-  showBooking: true,
-  showExpiry: true,
-  showDrive: true,
-  footer: 'AutoMail Insurance Automation System • ติดต่อฝ่ายบริการลูกค้า โทร 02-xxx-xxxx'
-};
+// นิยามคอลัมน์สำหรับฟิลเตอร์รายคอลัมน์ (ColumnFilterRow + useColumnFilters)
+const DASHBOARD_EMAIL_COLS = [
+  { key: 'timestamp', type: 'text', label: 'วันที่/เวลา', placeholder: 'วันที่/เวลา...' },
+  { key: 'recipientEmail', type: 'text', label: 'อีเมลผู้รับ', placeholder: 'อีเมล...' },
+  { key: 'subject', type: 'text', label: 'หัวข้อ', placeholder: 'หัวข้อ...' },
+  { key: 'status', type: 'select', label: 'สถานะ' },
+  { key: '_action', type: 'none', clearSlot: true }
+];
+
+const MASTER_COLS = [
+  { key: 'customerCode', type: 'text', label: 'รหัสลูกค้า', placeholder: 'รหัส...', accessor: item => customerCode(item) },
+  { key: 'email', type: 'text', label: 'อีเมล', placeholder: 'อีเมล...' },
+  { key: 'phone', type: 'text', label: 'เบอร์โทร', placeholder: 'เบอร์โทร...' },
+  { key: 'name', type: 'text', label: 'ชื่อ/หมายเหตุ', placeholder: 'ชื่อ/หมายเหตุ...', accessor: item => `${item.name || ''} ${item.notes || ''}`.trim() },
+  { key: 'type', type: 'select', label: 'ประเภทประกัน' },
+  { key: 'expiry', type: 'text', label: 'วันหมดอายุ', placeholder: 'วันหมดอายุ...' },
+  { key: 'dataStatus', type: 'select', label: 'สถานะข้อมูล', accessor: item => (isIncomplete(item) ? 'ข้อมูลไม่ครบ' : item.dataStatus || 'Valid') },
+  { key: 'customerStatus', type: 'select', label: 'สถานะลูกค้า', accessor: item => item.customerStatus || '' },
+  { key: '_action', type: 'none', clearSlot: true }
+];
+
+const FOLLOW_DUE_OPTIONS = [
+  { value: 'TODAY', label: 'ต้องโทรวันนี้ (ยังไม่โทร)' },
+  { value: 'CALLED_TODAY', label: 'โทรแล้ววันนี้' },
+  { value: 'MISSED_YESTERDAY', label: 'โทรไม่ทัน (เมื่อวาน)' },
+  { value: 'OVERDUE', label: 'เลยกำหนด (>1 วัน)' },
+  { value: 'NEVER', label: 'ยังไม่เคยโทร' },
+  { value: 'LATER', label: 'นัดล่วงหน้า' },
+  { value: 'NONE', label: 'ไม่มีนัด' }
+];
+
+const TEMPLATE_COLS = [
+  { key: 'name', type: 'text', label: 'ชื่อเทมเพลต', placeholder: 'ชื่อเทมเพลต...' },
+  { key: 'subject', type: 'text', label: 'หัวข้อ', placeholder: 'หัวข้อ...' },
+  { key: 'recipientType', type: 'select', label: 'ประเภท' },
+  { key: 'status', type: 'select', label: 'สถานะ' },
+  { key: '_action', type: 'none', clearSlot: true }
+];
+
+const DRIVE_COLS = [
+  { key: 'name', type: 'text', label: 'ชื่อเอกสาร', placeholder: 'ชื่อเอกสาร...' },
+  { key: 'url', type: 'text', label: 'URL', placeholder: 'URL...' },
+  { key: 'description', type: 'text', label: 'คำอธิบาย', placeholder: 'คำอธิบาย...' },
+  { key: '_action', type: 'none', clearSlot: true }
+];
+
+const USER_COLS = [
+  { key: 'email', type: 'text', label: 'อีเมล', placeholder: 'อีเมล...' },
+  { key: 'name', type: 'text', label: 'ชื่อผู้ใช้งาน', placeholder: 'ชื่อผู้ใช้งาน...' },
+  { key: 'role', type: 'select', label: 'ระดับสิทธิ์', options: ['Admin', 'Staff', 'Viewer'] },
+  { key: '_action', type: 'none', clearSlot: true }
+];
+
+const LOG_COLS = [
+  { key: 'timestamp', type: 'text', label: 'เวลา', placeholder: 'เวลา...' },
+  { key: 'user', type: 'select', label: 'ผู้ทำรายการ' },
+  { key: 'action', type: 'select', label: 'ประเภท Action' },
+  { key: 'details', type: 'text', label: 'รายละเอียด', placeholder: 'รายละเอียด...' },
+  { key: 'status', type: 'select', label: 'สถานะ' }
+];
+
+const EMPTY_MAIL_FILTER = { party: '', subject: '', status: '', mailRound: '', attachment: '' };
+
+const TEMPLATE_PLACEHOLDERS = [
+  { token: '{{customerName}}' },
+  { token: '{{insuranceName}}', title: 'ชื่อบริษัทประกันปลายทาง (ใช้ในเทมเพลตส่งต่อบริษัทประกัน)' },
+  { token: '{{bookingNo}}' },
+  { token: '{{policyNo}}', title: 'เลขที่กรมธรรม์' },
+  { token: '{{insuranceType}}', title: 'ประเภทประกัน' },
+  { token: '{{policyExpiry}}' },
+  { token: '{{driveLinks}}' },
+  { token: '{{daysRemaining}}', title: 'จำนวนวันที่เหลือก่อนกรมธรรม์หมดอายุ ณ วันที่ส่ง' }
+];
 
 export default function App() {
   // Current User & Auth State: undefined = กำลังตรวจ session, null = ยังไม่ login
@@ -201,8 +265,10 @@ export default function App() {
   const [selectedEmail, setSelectedEmail] = useState(null);
   const [reforwarding, setReforwarding] = useState(false);
 
-  // Inbox status filter
+  // Inbox & Needs Review filters
   const [inboxFilter, setInboxFilter] = useState('ALL');
+  const [inboxFieldFilter, setInboxFieldFilter] = useState(EMPTY_MAIL_FILTER);
+  const [reviewFieldFilter, setReviewFieldFilter] = useState(EMPTY_MAIL_FILTER);
 
   // เนื้อหาอีเมลที่เปิดอ่าน (โหลดทีละฉบับจาก /api/emails/:id/body)
   const [mailBody, setMailBody] = useState({ id: null, html: '', loading: false, error: '' });
@@ -230,6 +296,8 @@ export default function App() {
   const [masterFilter, setMasterFilter] = useState('ALL'); // ALL | INCOMPLETE | INVALID
   const [expiryMonth, setExpiryMonth] = useState(null); // Expiry Month 'YYYY-MM' | 'LATER' | null (AND กับ masterFilter)
   const [contractTarget, setContractTarget] = useState(null); // ลูกค้าที่กำลังบันทึก "ทำสัญญาแล้ว"
+  const [isExcelImportOpen, setIsExcelImportOpen] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   // Renew Modal (ต่ออายุกรมธรรม์: เจ้าหน้าที่กรอกวันหมดอายุใหม่เอง)
   const [renewTarget, setRenewTarget] = useState(null);
@@ -284,8 +352,25 @@ export default function App() {
     setTimeout(() => setToast(null), 3800);
   };
 
+  // วันนี้ (เวลาไทย) อัปเดตเมื่อรีเฟรชข้อมูลหรือกลับมาเปิดแท็บ (กันค้างข้ามเที่ยงคืน)
+  const [todayIso, setTodayIso] = useState(() => bangkokTodayIso());
+  useEffect(() => {
+    const refreshToday = () => {
+      if (document.visibilityState === 'visible') setTodayIso(bangkokTodayIso());
+    };
+    document.addEventListener('visibilitychange', refreshToday);
+    window.addEventListener('visibilitychange', refreshToday);
+    window.addEventListener('focus', refreshToday);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshToday);
+      window.removeEventListener('visibilitychange', refreshToday);
+      window.removeEventListener('focus', refreshToday);
+    };
+  }, []);
+
   // Fetch All Initial Data
   const fetchAllData = async () => {
+    setTodayIso(bangkokTodayIso());
     try {
       setRefreshing(true);
       // config / templates เป็นของ Admin เท่านั้น (server ตอบ 403) role อื่นไม่ต้องดึง
@@ -502,16 +587,31 @@ export default function App() {
   // Template Management (Save & Delete)
   const handleSaveTemplate = async (e) => {
     e.preventDefault();
+    if (!templateForm.name?.trim()) {
+      showToast('กรุณากรอกชื่อเทมเพลต', 'error');
+      return;
+    }
+    if (!templateForm.subject?.trim()) {
+      showToast('กรุณากรอกหัวข้ออีเมล (Subject)', 'error');
+      return;
+    }
     try {
       const res = await api('/api/templates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(templateForm)
+        body: JSON.stringify({
+          ...templateForm,
+          name: templateForm.name.trim(),
+          subject: templateForm.subject.trim()
+        })
       });
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success !== false) {
         showToast('บันทึกเทมเพลตอีเมลสำเร็จ');
         setIsTemplateModalOpen(false);
         fetchAllData();
+      } else {
+        showToast(data.error || 'บันทึกเทมเพลตไม่สำเร็จ', 'error');
       }
     } catch (err) {
       showToast('เกิดข้อผิดพลาด: ' + err.message, 'error');
@@ -522,12 +622,50 @@ export default function App() {
     if (!window.confirm('คุณแน่ใจหรือไม่ว่าต้องการลบเทมเพลตนี้?')) return;
     try {
       const res = await api(`/api/templates/${id}`, { method: 'DELETE' });
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success !== false) {
         showToast('ลบเทมเพลตเรียบร้อย');
         fetchAllData();
+      } else {
+        showToast(data.error || 'ลบเทมเพลตไม่สำเร็จ', 'error');
       }
     } catch (err) {
       showToast('เกิดข้อผิดพลาด: ' + err.message, 'error');
+    }
+  };
+
+  // Master Data Export Excel (.xlsx)
+  const handleExportExcel = async (rowsToExport) => {
+    if (!rowsToExport || rowsToExport.length === 0) {
+      showToast('ไม่มีข้อมูลลูกค้าสำหรับส่งออก', 'error');
+      return;
+    }
+    try {
+      setExportingExcel(true);
+      const res = await api('/api/master-data/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: rowsToExport })
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || 'ส่งออกไฟล์ Excel ไม่สำเร็จ', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `master-data-${todayIso}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`ส่งออกไฟล์ Excel สำเร็จ (${rowsToExport.length} รายการ)`);
+    } catch (err) {
+      showToast('ส่งออกไฟล์ Excel ไม่สำเร็จ: ' + err.message, 'error');
+    } finally {
+      setExportingExcel(false);
     }
   };
 
@@ -679,8 +817,7 @@ export default function App() {
   // ==========================================
   // ติดตามลูกค้า (Flow ขั้นตอน 4-5): คิวโทรหลังส่งอีเมล R1/R2 + บันทึกผลการโทร
   // ==========================================
-  const [todayIso] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })); // วันนี้ (เวลาไทย) ณ ตอนเปิดหน้า
-  // คิวโทร = ลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และสถานะยังไม่ใช่ ไม่ทำสัญญา เรียง เลยกำหนด → วันนี้ → ยังไม่เคยโทร → นัดล่วงหน้า
+  // คิวโทร = ลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และสถานะยังไม่ใช่ ไม่ทำสัญญา จำแนก Call Queue Status และเรียงตามลำดับความสำคัญ
   // คำนวณใหม่เฉพาะเมื่อข้อมูลเปลี่ยน (~10,000 แถว) ไม่ใช่ทุกครั้งที่พิมพ์ค้นหา
   const followQueue = useMemo(() => {
     const callsById = {};
@@ -688,31 +825,45 @@ export default function App() {
     return masterData
       .filter(m => (isMailSent(m.mailR1Status) || isMailSent(m.mailR2Status)) && !isClosedStatus(m.customerStatus))
       .map(m => {
-        const next = toIsoDate(m.nextFollowup);
         const calls = callsById[m.id] || [];
-        const due = !next ? (calls.length ? 'NONE' : 'NEVER') : next < todayIso ? 'OVERDUE' : next === todayIso ? 'TODAY' : 'LATER';
+        const { next, calledToday, overdueDays, due } = classifyCallQueue(m, calls, todayIso);
         const round = isMailSent(m.mailR2Status) ? 'R2' : 'R1';
         const mailDate = round === 'R2' ? m.mailR2Date : m.mailR1Date;
-        return { ...m, next, due, calls, round, lastMail: `${round} ส่งแล้ว${mailDate ? ` · ${mailDate}` : ''}` };
+        return { ...m, next, calledToday, overdueDays, due, calls, round, lastMail: `${round} ส่งแล้ว${mailDate ? ` · ${mailDate}` : ''}` };
       })
       .sort((a, b) => DUE_ORDER[a.due] - DUE_ORDER[b.due] || (a.next || '').localeCompare(b.next || ''));
   }, [masterData, callLogs, todayIso]);
-  const followCounts = {
+  const followCounts = useMemo(() => ({
     ALL: followQueue.length,
     TODAY: followQueue.filter(f => f.due === 'TODAY').length,
-    OVERDUE: followQueue.filter(f => f.due === 'OVERDUE').length,
+    CALLED_TODAY: followQueue.filter(f => f.due === 'CALLED_TODAY').length,
+    MISSED_YESTERDAY: followQueue.filter(f => f.due === 'MISSED_YESTERDAY').length,
+    OVERDUE_ALL: followQueue.filter(f => f.due === 'MISSED_YESTERDAY' || f.due === 'OVERDUE').length,
     NEVER: followQueue.filter(f => f.due === 'NEVER').length
-  };
+  }), [followQueue]);
   const deferredSearch = useDeferredValue(searchQuery.trim().toLowerCase()); // พิมพ์ลื่น ไม่รอกรองตารางใหญ่
-  const followRows = useMemo(() => followQueue.filter(f => {
+  const followSelected = followQueue.find(f => f.id === followSelectedId) || null;
+  const hideWhenPanel = followSelected ? 'min-[1200px]:max-2xl:hidden' : '';
+  const followCols = useMemo(() => [
+    { key: 'customer', type: 'text', label: 'ลูกค้า', placeholder: 'ชื่อ/รหัส/ประเภท...', accessor: f => [f.name, customerCode(f), f.type, f.email].filter(Boolean).join(' ') },
+    { key: 'phone', type: 'text', label: 'เบอร์โทร', placeholder: 'เบอร์โทร...', className: hideWhenPanel },
+    { key: 'round', type: 'select', label: 'อีเมลล่าสุด', options: ['R1', 'R2'], className: hideWhenPanel },
+    { key: 'expiry', type: 'text', label: 'วันหมดอายุ', placeholder: 'วันหมดอายุ...', className: hideWhenPanel },
+    { key: 'customerStatus', type: 'select', label: 'สถานะลูกค้า' },
+    { key: 'due', type: 'select', label: 'คิวโทร', options: FOLLOW_DUE_OPTIONS },
+    { key: '_action', type: 'none', clearSlot: true }
+  ], [hideWhenPanel]);
+  const followColFilter = useColumnFilters(followCols);
+  const applyFollowFilter = followColFilter.apply;
+  const followBaseRows = useMemo(() => followQueue.filter(f => {
     const q = deferredSearch;
     if (q && ![f.customerCode, f.name, f.phone, f.email].join(' ').toLowerCase().includes(q)) return false;
     if (followFilter === 'R1' || followFilter === 'R2') return f.round === followFilter;
+    if (followFilter === 'OVERDUE_ALL') return f.due === 'MISSED_YESTERDAY' || f.due === 'OVERDUE';
     return followFilter === 'ALL' || f.due === followFilter;
   }), [followQueue, deferredSearch, followFilter]);
-  const followPage = usePage(followRows, `${followFilter}|${deferredSearch}`);
-  const followSelected = followQueue.find(f => f.id === followSelectedId) || null;
-  const hideWhenPanel = followSelected ? 'min-[1200px]:max-2xl:hidden' : '';
+  const followRows = useMemo(() => applyFollowFilter(followBaseRows), [applyFollowFilter, followBaseRows]);
+  const followPage = usePage(followRows, `${followFilter}|${deferredSearch}|${followColFilter.filterKey}`);
   // ประวัติลูกค้า = การโทร + อีเมลที่เกี่ยวกับลูกค้ารายนี้ เรียงล่าสุดก่อน
   const followHistory = followSelected
     ? [
@@ -731,10 +882,12 @@ export default function App() {
   const customerStatusBadge = status => CUSTOMER_STATUS_BADGES[status]
     || (isClosedStatus(status) ? 'bg-red-100 text-red-800' : (status || '').includes('ไม่สนใจ') ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-700');
   const dueLabel = f =>
-    f.due === 'OVERDUE' ? { text: `เลยกำหนด ${f.next}`, cls: 'bg-red-100 text-red-800' }
-    : f.due === 'TODAY' ? { text: 'วันนี้', cls: 'bg-amber-100 text-amber-800' }
-    : f.due === 'LATER' ? { text: f.next, cls: 'bg-slate-100 text-slate-700' }
+    f.due === 'TODAY' ? { text: 'ต้องโทรวันนี้ (ยังไม่โทร)', cls: 'bg-amber-100 text-amber-800' }
+    : f.due === 'CALLED_TODAY' ? { text: f.next ? `โทรแล้ววันนี้ · นัด ${f.next}` : 'โทรแล้ววันนี้', cls: 'bg-emerald-100 text-emerald-800' }
+    : f.due === 'MISSED_YESTERDAY' ? { text: 'โทรไม่ทันเมื่อวาน (เลย 1 วัน)', cls: 'bg-rose-100 text-rose-800 font-semibold' }
+    : f.due === 'OVERDUE' ? { text: `เลยกำหนด ${f.overdueDays} วัน (${f.next})`, cls: 'bg-red-100 text-red-800' }
     : f.due === 'NEVER' ? { text: 'ยังไม่เคยโทร', cls: 'bg-rose-100 text-rose-800' }
+    : f.due === 'LATER' ? { text: `นัด ${f.next}`, cls: 'bg-slate-100 text-slate-700' }
     : { text: '-', cls: 'text-slate-400' };
 
   const openCallForm = f => {
@@ -742,7 +895,7 @@ export default function App() {
     setCallForm({
       callResult: 'ติดต่อได้',
       customerStatus: f.customerStatus || '',
-      nextFollowup: '',
+      nextFollowup: f.next || '',
       assignedAgent: f.assignedAgent || currentUser?.name || '',
       notes: ''
     });
@@ -771,6 +924,20 @@ export default function App() {
     }
   };
 
+  // Per-column filters for remaining tables
+  const dashEmailFilter = useColumnFilters(DASHBOARD_EMAIL_COLS);
+  const masterColFilter = useColumnFilters(MASTER_COLS);
+  const templateColFilter = useColumnFilters(TEMPLATE_COLS);
+  const driveColFilter = useColumnFilters(DRIVE_COLS);
+  const userColFilter = useColumnFilters(USER_COLS);
+  const logColFilter = useColumnFilters(LOG_COLS);
+  const applyDashEmailFilter = dashEmailFilter.apply;
+  const applyMasterFilter = masterColFilter.apply;
+  const applyTemplateFilter = templateColFilter.apply;
+  const applyDriveFilter = driveColFilter.apply;
+  const applyUserFilter = userColFilter.apply;
+  const applyLogFilter = logColFilter.apply;
+
   const masterEmailSet = useMemo(() => new Set(masterData.flatMap(m => splitEmails(m.email).map(e => e.toLowerCase()))), [masterData]);
   const isForwarded = status => ['Sent', 'Forwarded', 'Manually Forwarded'].includes(status);
   // Needs Review = อีเมลขาเข้าที่ไม่ผ่านเงื่อนไขส่งต่ออัตโนมัติ (ผู้ส่งไม่อยู่ใน Master Data หรือไม่ใช่การตอบกลับและหัวข้อไม่มี prefix)
@@ -783,92 +950,165 @@ export default function App() {
     INCOMPLETE: masterData.filter(isIncomplete).length,
     INVALID: masterData.filter(m => m.dataStatus === 'Invalid').length
   }), [masterData]);
-  const filteredMaster = useMemo(() => masterData.filter(item =>
+  const masterBaseRows = useMemo(() => masterData.filter(item =>
     (masterFilter === 'INCOMPLETE' ? isIncomplete(item) : masterFilter === 'INVALID' ? item.dataStatus === 'Invalid' : true) &&
     (!expiryMonth || expiryMonthKey(item.expiry, todayIso) === expiryMonth) &&
     (!deferredSearch || [item.customerCode, item.name, item.email, item.phone, item.policy, item.notes].join(' ').toLowerCase().includes(deferredSearch))
   ), [masterData, masterFilter, expiryMonth, todayIso, deferredSearch]);
-  const masterPage = usePage(filteredMaster, `${masterFilter}|${expiryMonth}|${deferredSearch}`);
+  const filteredMaster = useMemo(() => applyMasterFilter(masterBaseRows), [applyMasterFilter, masterBaseRows]);
+  const masterPage = usePage(filteredMaster, `${masterFilter}|${expiryMonth}|${deferredSearch}|${masterColFilter.filterKey}`);
   const isPendingStatus = status => status === 'Pending' || status === 'Failed'; // ค้างส่ง / รอ Retry
 
-  // Filter Emails
-  const filteredEmails = emails.filter(item => {
-    const q = searchQuery.toLowerCase();
-    const matchesSearch =
+  // Filter Emails (Dashboard, Inbox, Needs Review)
+  const matchesGlobalEmailSearch = (item, q) => {
+    if (!q) return true;
+    return (
       (item.customerName || '').toLowerCase().includes(q) ||
       (item.recipientEmail || '').toLowerCase().includes(q) ||
       (item.subject || '').toLowerCase().includes(q) ||
-      (item.id || '').toLowerCase().includes(q);
+      (item.id || '').toLowerCase().includes(q)
+    );
+  };
 
-    if (!matchesSearch) return false;
-
-    if (inboxFilter === 'FORWARDED') return isForwarded(item.status);
-    if (inboxFilter === 'REVIEW') return isNeedsReview(item);
-    if (inboxFilter === 'PENDING') return isPendingStatus(item.status);
-
+  const applyMailFieldFilter = (list, f) => list.filter(item => {
+    if (f.party) {
+      const p = f.party.trim().toLowerCase();
+      if (!`${item.customerName || ''} ${item.recipientEmail || ''}`.toLowerCase().includes(p)) return false;
+    }
+    if (f.subject && !(item.subject || '').toLowerCase().includes(f.subject.trim().toLowerCase())) return false;
+    if (f.status && (item.status || '') !== f.status) return false;
+    if (f.mailRound && (item.mailRound || '') !== f.mailRound) return false;
+    if (f.attachment === 'HAS' && !(item.attachments || []).length) return false;
+    if (f.attachment === 'NONE' && (item.attachments || []).length > 0) return false;
     return true;
   });
 
-  const needsReviewEmails = emails.filter(isNeedsReview);
+  const dashboardBaseEmails = useMemo(
+    () => emails.filter(item => matchesGlobalEmailSearch(item, deferredSearch)),
+    [emails, deferredSearch]
+  );
+  const dashboardEmails = useMemo(
+    () => applyDashEmailFilter(dashboardBaseEmails),
+    [applyDashEmailFilter, dashboardBaseEmails]
+  );
+
+  const allNeedsReviewEmails = useMemo(() => emails.filter(isNeedsReview), [emails]);
+
+  const filteredEmails = useMemo(() => {
+    const base = emails.filter(item => {
+      if (!matchesGlobalEmailSearch(item, deferredSearch)) return false;
+      if (inboxFilter === 'FORWARDED') return isForwarded(item.status);
+      if (inboxFilter === 'REVIEW') return isNeedsReview(item);
+      if (inboxFilter === 'PENDING') return isPendingStatus(item.status);
+      return true;
+    });
+    return applyMailFieldFilter(base, inboxFieldFilter);
+  }, [emails, deferredSearch, inboxFilter, inboxFieldFilter]);
+
+  const needsReviewEmails = useMemo(() => {
+    const base = allNeedsReviewEmails.filter(item => matchesGlobalEmailSearch(item, deferredSearch));
+    return applyMailFieldFilter(base, reviewFieldFilter);
+  }, [allNeedsReviewEmails, deferredSearch, reviewFieldFilter]);
+
+  const filteredTemplates = useMemo(() => applyTemplateFilter(templates), [applyTemplateFilter, templates]);
+  const filteredDriveLinks = useMemo(() => applyDriveFilter(config.driveLinks || []), [applyDriveFilter, config.driveLinks]);
+  const filteredUsers = useMemo(() => applyUserFilter(config.users || []), [applyUserFilter, config.users]);
+  const filteredActivityLogs = useMemo(() => applyLogFilter(activityLogs), [applyLogFilter, activityLogs]);
+
+  const renderMailFilterBar = (filter, setFilter, sourceList) => {
+    const statuses = [...new Set(sourceList.map(e => (e.status || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
+    const rounds = [...new Set(sourceList.map(e => (e.mailRound || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
+    const active = Object.values(filter).filter(v => String(v || '').trim() !== '').length;
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2 flex flex-wrap items-center gap-2 text-xs shrink-0">
+        <input
+          type="text"
+          aria-label="กรองผู้รับหรือผู้ส่ง"
+          value={filter.party}
+          onChange={(e) => setFilter(prev => ({ ...prev, party: e.target.value }))}
+          placeholder="ผู้รับ / ผู้ส่ง..."
+          className="flex-1 min-w-[140px] px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50/50 focus:bg-white focus:border-rose-400 focus:outline-none"
+        />
+        <input
+          type="text"
+          aria-label="กรองหัวข้ออีเมล"
+          value={filter.subject}
+          onChange={(e) => setFilter(prev => ({ ...prev, subject: e.target.value }))}
+          placeholder="หัวข้ออีเมล..."
+          className="flex-1 min-w-[140px] px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50/50 focus:bg-white focus:border-rose-400 focus:outline-none"
+        />
+        <select
+          aria-label="กรองสถานะอีเมล"
+          value={filter.status}
+          onChange={(e) => setFilter(prev => ({ ...prev, status: e.target.value }))}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 focus:border-rose-400 focus:outline-none"
+        >
+          <option value="">สถานะ: ทั้งหมด</option>
+          {statuses.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <select
+          aria-label="กรองรอบส่งอีเมล"
+          value={filter.mailRound}
+          onChange={(e) => setFilter(prev => ({ ...prev, mailRound: e.target.value }))}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 focus:border-rose-400 focus:outline-none"
+        >
+          <option value="">รอบส่ง: ทั้งหมด</option>
+          {rounds.map(r => <option key={r} value={r}>{r}</option>)}
+        </select>
+        <select
+          aria-label="กรองไฟล์แนบ"
+          value={filter.attachment}
+          onChange={(e) => setFilter(prev => ({ ...prev, attachment: e.target.value }))}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 focus:border-rose-400 focus:outline-none"
+        >
+          <option value="">ไฟล์แนบ: ทั้งหมด</option>
+          <option value="HAS">มีไฟล์แนบ</option>
+          <option value="NONE">ไม่มีไฟล์แนบ</option>
+        </select>
+        {active > 0 && (
+          <button
+            type="button"
+            onClick={() => setFilter(EMPTY_MAIL_FILTER)}
+            className="px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg cursor-pointer whitespace-nowrap"
+          >
+            ล้างฟิลเตอร์ ({active})
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const pct = n => (dashboardData.metrics.total ? `${((n / dashboardData.metrics.total) * 100).toFixed(1)}%` : '0%');
 
   // ==========================================
   // TEMPLATE BUILDER & EASY EDITOR HELPERS
   // ==========================================
-  const buildHtmlFromSimple = (st) => {
-    return `<!DOCTYPE html>
-<html>
-<body style="font-family: 'Plus Jakarta Sans', Arial, Helvetica, sans-serif; line-height: 1.6; color: #1e293b; background-color: #f8fafc; margin: 0; padding: 20px;">
-  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 28px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
-    <div style="border-bottom: 2px solid ${st.titleColor || '#2563eb'}; padding-bottom: 12px; margin-bottom: 18px;">
-      <h2 style="margin: 0; color: ${st.titleColor || '#2563eb'}; font-size: 19px; font-weight: 700;">${st.title || 'แจ้งข้อมูลการทำประกันภัย'}</h2>
-    </div>
-    <p style="margin: 0 0 14px 0; font-weight: 600; color: #334155; font-size: 14px;">${st.greeting || 'เรียน คุณ {{customerName}},'}</p>
-    <div style="margin: 0 0 18px 0; color: #475569; font-size: 13px; white-space: pre-line;">${st.messageBody || ''}</div>
-    ${(st.showBooking || st.showExpiry || st.showDrive) ? `
-    <div style="background-color: #f8fafc; border-radius: 10px; padding: 14px 18px; margin: 18px 0; border-left: 4px solid ${st.titleColor || '#2563eb'}; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;">
-      <div style="font-size: 11px; font-weight: 700; color: #475569; margin-bottom: 8px; text-transform: uppercase;">ข้อมูลสำคัญ</div>
-      ${st.showBooking ? `<div style="font-size: 13px; margin-bottom: 5px; color: #1e293b;">📋 <strong>หมายเลขการจอง / กรมธรรม์:</strong> {{bookingNo}}</div>` : ''}
-      ${st.showExpiry ? `<div style="font-size: 13px; margin-bottom: 5px; color: #1e293b;">📅 <strong>วันหมดอายุความคุ้มครอง:</strong> {{policyExpiry}}</div>` : ''}
-      ${st.showDrive ? `<div style="font-size: 13px; color: #1e293b;">📎 <strong>เอกสารแนบที่เกี่ยวข้อง:</strong> {{driveLinks}}</div>` : ''}
-    </div>` : ''}
-    <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0 14px 0;" />
-    <p style="margin: 0; font-size: 11px; color: #94a3b8; text-align: center;">${st.footer || 'AutoMail Insurance Automation System'}</p>
-  </div>
-</body>
-</html>`;
-  };
-
-  // อ่านค่ากลับจาก HTML ที่ buildHtmlFromSimple สร้าง (ค่าที่บันทึกในชีต Templates)
-  // คืน null ถ้าโหมดง่ายแสดง HTML นี้ได้ไม่ครบ (HTML เขียนเอง) — ตรวจโดยสร้างกลับแล้วต้องได้ HTML เดิมเป๊ะ
-  const extractSimpleFromHtml = (html) => {
-    const pick = re => (html.match(re) || [])[1] ?? '';
-    const st = {
-      title: pick(/<h2[^>]*>([\s\S]*?)<\/h2>/i),
-      titleColor: pick(/<h2[^>]*color:\s*(#[0-9a-f]{3,6})/i),
-      greeting: pick(/<\/h2>\s*<\/div>\s*<p[^>]*>([\s\S]*?)<\/p>/i),
-      messageBody: pick(/<div[^>]*white-space:\s*pre-line[^>]*>([\s\S]*?)<\/div>/i),
-      showBooking: html.includes('หมายเลขการจอง / กรมธรรม์:</strong>'),
-      showExpiry: html.includes('วันหมดอายุความคุ้มครอง:</strong>'),
-      showDrive: html.includes('เอกสารแนบที่เกี่ยวข้อง:</strong>'),
-      footer: pick(/<hr[^>]*>\s*<p[^>]*>([\s\S]*?)<\/p>/i)
-    };
-    return buildHtmlFromSimple(st) === html ? st : null;
-  };
-
-  // เปิดโหมดง่ายพร้อมค่าจาก HTML; ถ้า HTML เป็นแบบเขียนเอง ให้อยู่โหมด HTML เพื่อไม่ให้ถูกเขียนทับ
-  // HTML ว่าง (แถวในชีตยังไม่มี HTML_Content / ลบในโหมด HTML จนหมด) = เริ่มจากค่าเริ่มต้น และใส่ HTML ให้ตรงกับฟอร์ม
-  const openSimpleEditor = (html) => {
-    const parsed = html ? extractSimpleFromHtml(html) : DEFAULT_SIMPLE;
-    if (!parsed) {
-      setTemplateEditorMode('html');
-      showToast('เทมเพลตนี้เป็น HTML ที่เขียนเอง แก้แบบง่ายไม่ได้ — เปิดในโหมด HTML แทน', 'info');
+  // เปิดโหมดง่ายพร้อมค่าจาก HTML (รองรับทั้งธีมมาตรฐานและธีม AIA); ถ้าเป็น HTML พิเศษอื่นเปิดโหมด HTML หรือถามยืนยันก่อนดึงข้อความเมื่อผู้ใช้กดสลับเอง
+  const openSimpleEditor = (html, { interactive = false } = {}) => {
+    if (!html) {
+      setSimpleTemplate(DEFAULT_SIMPLE);
+      setTemplateForm(prev => ({ ...prev, htmlContent: buildHtmlFromSimple(DEFAULT_SIMPLE) }));
+      setTemplateEditorMode('simple');
       return;
     }
-    if (!html) setTemplateForm(prev => ({ ...prev, htmlContent: buildHtmlFromSimple(DEFAULT_SIMPLE) }));
-    setSimpleTemplate(parsed);
-    setTemplateEditorMode('simple');
+    const parsed = extractSimpleFromHtml(html);
+    if (parsed) {
+      setSimpleTemplate(parsed);
+      setTemplateEditorMode('simple');
+      return;
+    }
+    if (interactive) {
+      if (window.confirm('เทมเพลตนี้เป็น HTML พิเศษ ต้องการดึงข้อความมาแก้ในโหมดง่ายหรือไม่? (รูปแบบ HTML เดิมบางส่วนจะเปลี่ยน)')) {
+        const best = extractBestEffortFromHtml(html);
+        setSimpleTemplate(best);
+        setTemplateForm(prev => ({ ...prev, htmlContent: buildHtmlFromSimple(best) }));
+        setTemplateEditorMode('simple');
+      }
+      return;
+    }
+    setSimpleTemplate(DEFAULT_SIMPLE);
+    setTemplateEditorMode('html');
+    showToast('เทมเพลตนี้เป็น HTML พิเศษ — เปิดในโหมด HTML แทน (กด "แก้ไขแบบง่าย" เพื่อดึงข้อความได้)', 'info');
   };
 
   const handleSimpleChange = (field, value) => {
@@ -922,23 +1162,29 @@ export default function App() {
 
   const applyTemplatePreset = (preset) => {
     const html = templateForm.htmlContent;
-    if (html && !extractSimpleFromHtml(html) && !window.confirm('HTML ที่เขียนเองของเทมเพลตนี้จะถูกแทนที่ด้วยแม่แบบ ต้องการดำเนินการต่อหรือไม่?')) return;
-    setTemplateEditorMode('simple');
-    setSimpleTemplate({
+    const parsed = html ? extractSimpleFromHtml(html) : null;
+    if (html && !parsed && !window.confirm('HTML ที่เขียนเองของเทมเพลตนี้จะถูกแทนที่ด้วยแม่แบบ ต้องการดำเนินการต่อหรือไม่?')) return;
+    const activeSimple = templateEditorMode === 'simple' ? simpleTemplate : parsed;
+    const preservedLayout = activeSimple?.layout || 'standard';
+    const nextSimple = {
+      layout: preservedLayout,
       title: preset.title,
-      titleColor: preset.titleColor,
+      titleColor: preservedLayout === 'aia' ? (activeSimple?.titleColor || '#D31145') : preset.titleColor,
       greeting: preset.greeting,
       messageBody: preset.messageBody,
       showBooking: preset.showBooking,
       showExpiry: preset.showExpiry,
       showDrive: preset.showDrive,
-      footer: preset.footer
-    });
+      footer: preset.footer,
+      footerSub: preservedLayout === 'aia' ? (activeSimple?.footerSub || '') : ''
+    };
+    setTemplateEditorMode('simple');
+    setSimpleTemplate(nextSimple);
     setTemplateForm(prev => ({
       ...prev,
-      name: preset.name,
+      name: prev.id ? prev.name : preset.name,
       subject: preset.subject,
-      htmlContent: buildHtmlFromSimple(preset)
+      htmlContent: buildHtmlFromSimple(nextSimple)
     }));
     showToast(`โหลดข้อความแม่แบบ: ${preset.name}`);
   };
@@ -1288,10 +1534,10 @@ export default function App() {
             {[
               { key: 'dashboard', label: 'หน้าแรก (Dashboard)' },
               { key: 'inbox', label: 'รายการอีเมล (Inbox)', count: emails.length },
-              { key: 'needs-review', label: 'Needs Review', count: needsReviewEmails.length, hot: true },
+              { key: 'needs-review', label: 'Needs Review', count: allNeedsReviewEmails.length, hot: true },
               { key: 'master-data', label: 'Master Data (ลูกค้า)' },
               { key: 'our-customers', label: 'Our Customers (ลูกค้าของฉัน)' },
-              { key: 'follow-up', label: 'ติดตามลูกค้า', count: followCounts.TODAY + followCounts.OVERDUE, hot: true },
+              { key: 'follow-up', label: 'ติดตามลูกค้า', count: followCounts.TODAY + followCounts.OVERDUE_ALL, hot: true },
               { key: 'templates', label: 'เทมเพลตอีเมล (Template)', admin: true },
               { key: 'settings', label: 'ตั้งค่าระบบ (Settings)', admin: true },
               { key: 'activity-logs', label: 'ประวัติการทำงาน' }
@@ -1324,13 +1570,13 @@ export default function App() {
 
           {/* Sidebar Footer / User Profile */}
           <div className="shrink-0 flex flex-col gap-3">
-            {followCounts.OVERDUE > 0 && (
+            {followCounts.OVERDUE_ALL > 0 && (
               <button
-                onClick={() => { setCurrentTab('follow-up'); setNavOpen(false); }}
+                onClick={() => { setFollowFilter('OVERDUE_ALL'); setCurrentTab('follow-up'); setNavOpen(false); }}
                 className="relative overflow-hidden rounded-2xl bg-rose-600 hover:bg-rose-700 text-white p-3.5 flex items-center gap-3 text-left cursor-pointer"
               >
                 <span aria-hidden="true" className="absolute -right-6 -top-6 w-20 h-20 rounded-full bg-white/15"></span>
-                <span className="relative font-display text-[28px] font-bold leading-none">{followCounts.OVERDUE}</span>
+                <span className="relative font-display text-[28px] font-bold leading-none">{followCounts.OVERDUE_ALL}</span>
                 <span className="relative text-[13px] font-semibold leading-snug">ลูกค้าเลยกำหนดนัดโทร<br /><span className="font-normal underline underline-offset-2">ไปที่คิวโทร →</span></span>
               </button>
             )}
@@ -1443,7 +1689,7 @@ export default function App() {
                 <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-medium text-slate-500">Needs Review</div>
-                    <div className="font-display text-2xl font-bold leading-tight text-amber-500 mt-1">{needsReviewEmails.length}</div>
+                    <div className="font-display text-2xl font-bold leading-tight text-amber-500 mt-1">{allNeedsReviewEmails.length}</div>
                     <div className="text-[11px] text-amber-600 font-medium">ไม่อยู่ใน Master Data</div>
                   </div>
                   <div className="hidden sm:flex w-10 h-10 shrink-0 rounded-xl bg-amber-50 text-amber-600 items-center justify-center text-xl">
@@ -1488,10 +1734,18 @@ export default function App() {
                         <th className="p-3.5">สถานะ</th>
                         <th className="p-3.5 text-right pr-5">การดำเนินการ</th>
                       </tr>
+                      <ColumnFilterRow
+                        columns={DASHBOARD_EMAIL_COLS}
+                        rows={dashboardBaseEmails}
+                        filters={dashEmailFilter.filters}
+                        onChange={dashEmailFilter.setFilter}
+                        onClear={dashEmailFilter.clearFilters}
+                        activeCount={dashEmailFilter.activeCount}
+                      />
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {(filteredEmails.length > 0 ? filteredEmails.slice(0, 6) : emails.slice(0, 6)).map((item, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
+                      {dashboardEmails.slice(0, 6).map((item, idx) => (
+                        <tr key={item.id || idx} className="hover:bg-slate-50/80 transition-colors">
                           <td className="p-3.5 pl-5 text-slate-500 whitespace-nowrap">{item.timestamp}</td>
                           <td className="p-3.5 font-medium text-slate-800">{item.recipientEmail}</td>
                           <td className="p-3.5 text-slate-700 font-medium truncate max-w-xs">{item.subject}</td>
@@ -1513,6 +1767,11 @@ export default function App() {
                           </td>
                         </tr>
                       ))}
+                      {dashboardEmails.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="p-6 text-center text-slate-400">ไม่พบรายการที่ตรงกับตัวกรอง</td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1554,7 +1813,7 @@ export default function App() {
                       inboxFilter === 'REVIEW' ? 'bg-white text-amber-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Needs Review ({needsReviewEmails.length})
+                    Needs Review ({allNeedsReviewEmails.length})
                   </button>
                   <button
                     onClick={() => setInboxFilter('PENDING')}
@@ -1566,6 +1825,8 @@ export default function App() {
                   </button>
                 </div>
               </div>
+
+              {renderMailFilterBar(inboxFieldFilter, setInboxFieldFilter, emails)}
 
               {mailbox(filteredEmails, 'ไม่มีอีเมลในตัวกรองนี้')}
             </div>
@@ -1582,9 +1843,13 @@ export default function App() {
                   <p className="text-xs text-slate-500">อีเมลขาเข้าที่ระบบไม่ส่งต่ออัตโนมัติ เจ้าหน้าที่ต้องตรวจสอบก่อน (ตรวจสอบ → ส่งต่ออีกครั้ง / เพิ่มผู้ส่งเข้า Master Data / ปิดรายการ)</p>
                 </div>
                 <div className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-xl text-xs font-bold">
-                  {needsReviewEmails.length} รายการรอการตรวจสอบ
+                  {needsReviewEmails.length === allNeedsReviewEmails.length
+                    ? `${allNeedsReviewEmails.length} รายการรอการตรวจสอบ`
+                    : `แสดง ${needsReviewEmails.length} / ${allNeedsReviewEmails.length} รายการรอการตรวจสอบ`}
                 </div>
               </div>
+
+              {renderMailFilterBar(reviewFieldFilter, setReviewFieldFilter, allNeedsReviewEmails)}
 
               {mailbox(needsReviewEmails, 'ไม่มีอีเมลที่รอตรวจสอบ')}
             </div>
@@ -1600,18 +1865,51 @@ export default function App() {
                   <h2 className="page-title">Master Data (รายการอีเมลที่อนุญาต)</h2>
                   <p className="text-xs text-slate-500">รายชื่อลูกค้าและคู่ค้าที่ระบบอนุญาตให้ Auto Forward ไปยังบริษัทประกัน</p>
                 </div>
-                {canEdit && (
-                <button
-                  onClick={() => {
-                    setEditingCustomer(null);
-                    setCustomerForm(emptyCustomerForm);
-                    setIsCustomerModalOpen(true);
-                  }}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
-                >
-                  + เพิ่มรายการ
-                </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={exportingExcel || filteredMaster.length === 0}
+                    onClick={() => handleExportExcel(filteredMaster)}
+                    className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {exportingExcel
+                      ? 'กำลังส่งออก...'
+                      : filteredMaster.length !== masterData.length
+                        ? `Export (${filteredMaster.length})`
+                        : `Export Excel (${masterData.length})`}
+                  </button>
+                  {filteredMaster.length !== masterData.length && (
+                    <button
+                      type="button"
+                      disabled={exportingExcel || masterData.length === 0}
+                      onClick={() => handleExportExcel(masterData)}
+                      className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      Export ทั้งหมด ({masterData.length})
+                    </button>
+                  )}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => setIsExcelImportOpen(true)}
+                      className="px-3.5 py-2 bg-white hover:bg-sky-50 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold shadow-xs cursor-pointer"
+                    >
+                      Import Excel
+                    </button>
+                  )}
+                  {canEdit && (
+                  <button
+                    onClick={() => {
+                      setEditingCustomer(null);
+                      setCustomerForm(emptyCustomerForm);
+                      setIsCustomerModalOpen(true);
+                    }}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
+                  >
+                    + เพิ่มรายการ
+                  </button>
+                  )}
+                </div>
               </div>
 
               <ExpiryMonthCards customers={masterData} todayIso={todayIso} value={expiryMonth} onChange={setExpiryMonth} />
@@ -1650,6 +1948,14 @@ export default function App() {
                       <th className="p-3.5 text-center">สถานะลูกค้า</th>
                       <th className="p-3.5 text-right pr-5">จัดการ</th>
                     </tr>
+                    <ColumnFilterRow
+                      columns={MASTER_COLS}
+                      rows={masterBaseRows}
+                      filters={masterColFilter.filters}
+                      onChange={masterColFilter.setFilter}
+                      onClear={masterColFilter.clearFilters}
+                      activeCount={masterColFilter.activeCount}
+                    />
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {masterPage.rows.map((item, idx) => (
@@ -1748,12 +2054,13 @@ export default function App() {
                 <p className="text-xs text-slate-500">คิวโทรหลังส่งอีเมลแจ้งเตือน R1/R2 และบันทึกผลการโทร (บันทึกลงชีต Call_Logs และอัปเดตสถานะลูกค้าใน Master Data)</p>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                 {[
-                  ['TODAY', 'ต้องโทรวันนี้', 'text-amber-600'],
-                  ['OVERDUE', 'เลยกำหนดนัด', 'text-red-600'],
-                  ['NEVER', 'ยังไม่เคยโทร (หลังส่งอีเมล)', 'text-rose-600'],
-                  ['ALL', 'ลูกค้าในคิวทั้งหมด', 'text-slate-800']
+                  ['TODAY', 'ต้องโทรวันนี้ (ยังไม่โทร)', 'text-amber-600'],
+                  ['CALLED_TODAY', 'โทรแล้ววันนี้', 'text-emerald-600'],
+                  ['MISSED_YESTERDAY', 'โทรไม่ทัน (เมื่อวาน)', 'text-rose-600'],
+                  ['OVERDUE_ALL', 'เลยกำหนดทั้งหมด', 'text-red-600'],
+                  ['NEVER', 'ยังไม่เคยโทร', 'text-rose-700']
                 ].map(([key, label, color]) => (
                   <button
                     key={key}
@@ -1772,8 +2079,10 @@ export default function App() {
                   <div className="flex flex-wrap gap-1.5 p-3 border-b border-slate-200 text-xs">
                     {[
                       ['ALL', `ทั้งหมด (${followCounts.ALL})`],
-                      ['TODAY', `ต้องโทรวันนี้ (${followCounts.TODAY})`],
-                      ['OVERDUE', `เลยกำหนด (${followCounts.OVERDUE})`],
+                      ['TODAY', `ต้องโทรวันนี้ (ยังไม่โทร) (${followCounts.TODAY})`],
+                      ['CALLED_TODAY', `โทรแล้ววันนี้ (${followCounts.CALLED_TODAY})`],
+                      ['MISSED_YESTERDAY', `โทรไม่ทัน (เมื่อวาน) (${followCounts.MISSED_YESTERDAY})`],
+                      ['OVERDUE_ALL', `เลยกำหนดทั้งหมด (${followCounts.OVERDUE_ALL})`],
                       ['NEVER', `ยังไม่เคยโทร (${followCounts.NEVER})`],
                       ['R1', 'หลังส่ง R1'],
                       ['R2', 'หลังส่ง R2']
@@ -1796,9 +2105,17 @@ export default function App() {
                           <th className={`p-3.5 ${hideWhenPanel}`}>อีเมลล่าสุด</th>
                           <th className={`p-3.5 ${hideWhenPanel}`}>วันหมดอายุ</th>
                           <th className="p-3.5">สถานะลูกค้า</th>
-                          <th className="p-3.5">นัดครั้งถัดไป</th>
+                          <th className="p-3.5">นัดครั้งถัดไป / คิวโทร</th>
                           <th className="p-3.5 pr-5"><span className="sr-only">การดำเนินการ</span></th>
                         </tr>
+                        <ColumnFilterRow
+                          columns={followCols}
+                          rows={followBaseRows}
+                          filters={followColFilter.filters}
+                          onChange={followColFilter.setFilter}
+                          onClear={followColFilter.clearFilters}
+                          activeCount={followColFilter.activeCount}
+                        />
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {followRows.length === 0 && (
@@ -1832,7 +2149,7 @@ export default function App() {
                     </table>
                   </div>
                   <Pager {...followPage} />
-                  <p className="px-4 py-3 border-t border-slate-200 text-[11px] text-slate-500">แสดงลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และสถานะยังไม่ใช่ "ไม่ทำสัญญา" เรียง เลยกำหนด → วันนี้ → ยังไม่เคยโทร → นัดล่วงหน้า</p>
+                  <p className="px-4 py-3 border-t border-slate-200 text-[11px] text-slate-500">แสดงลูกค้าที่ได้รับอีเมล R1/R2 แล้ว และสถานะยังไม่ใช่ "ไม่ทำสัญญา" เรียง ต้องโทรวันนี้ → โทรไม่ทัน (เมื่อวาน) → เลยกำหนด → ยังไม่เคยโทร → โทรแล้ววันนี้ → นัดล่วงหน้า</p>
                 </div>
 
                 {followSelected && (
@@ -1886,7 +2203,7 @@ export default function App() {
                           <input
                             id="call-next"
                             type="date"
-                            min={todayIso}
+                            min={followSelected?.next && callForm.nextFollowup === followSelected.next && followSelected.next < todayIso ? followSelected.next : todayIso}
                             value={callForm.nextFollowup}
                             onChange={(e) => setCallForm({ ...callForm, nextFollowup: e.target.value })}
                             className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500"
@@ -1986,10 +2303,18 @@ export default function App() {
                       <th className="p-3.5 text-center">สถานะ</th>
                       <th className="p-3.5 text-right pr-5">จัดการ</th>
                     </tr>
+                    <ColumnFilterRow
+                      columns={TEMPLATE_COLS}
+                      rows={templates}
+                      filters={templateColFilter.filters}
+                      onChange={templateColFilter.setFilter}
+                      onClear={templateColFilter.clearFilters}
+                      activeCount={templateColFilter.activeCount}
+                    />
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {templates.map((t, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
+                    {filteredTemplates.map((t, idx) => (
+                      <tr key={t.id || idx} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-3.5 pl-5 font-bold text-slate-800">{t.name}</td>
                         <td className="p-3.5 text-slate-700 font-medium">{t.subject}</td>
                         <td className="p-3.5">
@@ -2022,6 +2347,9 @@ export default function App() {
                         </td>
                       </tr>
                     ))}
+                    {filteredTemplates.length === 0 && (
+                      <tr><td colSpan={5} className="p-6 text-center text-slate-400">ไม่พบเทมเพลตที่ตรงกับตัวกรอง</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -2241,10 +2569,18 @@ export default function App() {
                             <th className="p-3">คำอธิบาย</th>
                             <th className="p-3 text-right">ลบ</th>
                           </tr>
+                          <ColumnFilterRow
+                            columns={DRIVE_COLS}
+                            rows={config.driveLinks || []}
+                            filters={driveColFilter.filters}
+                            onChange={driveColFilter.setFilter}
+                            onClear={driveColFilter.clearFilters}
+                            activeCount={driveColFilter.activeCount}
+                          />
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {config.driveLinks.map((d, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50/50">
+                          {filteredDriveLinks.map((d, idx) => (
+                            <tr key={d.name || idx} className="hover:bg-slate-50/50">
                               <td className="p-3 font-bold text-slate-800">{d.name}</td>
                               <td className="p-3 text-rose-600 font-mono truncate max-w-xs">
                                 <a href={d.url} target="_blank" rel="noreferrer" className="hover:underline">
@@ -2262,6 +2598,9 @@ export default function App() {
                               </td>
                             </tr>
                           ))}
+                          {filteredDriveLinks.length === 0 && (
+                            <tr><td colSpan={4} className="p-5 text-center text-slate-400">ไม่พบลิงก์เอกสารที่ตรงกับตัวกรอง</td></tr>
+                          )}
                         </tbody>
                       </table></div>
                     </div>
@@ -2291,10 +2630,18 @@ export default function App() {
                             <th className="p-3">ระดับสิทธิ์ (Role)</th>
                             <th className="p-3 text-right">จัดการ</th>
                           </tr>
+                          <ColumnFilterRow
+                            columns={USER_COLS}
+                            rows={config.users || []}
+                            filters={userColFilter.filters}
+                            onChange={userColFilter.setFilter}
+                            onClear={userColFilter.clearFilters}
+                            activeCount={userColFilter.activeCount}
+                          />
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {config.users.map((u, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50/50">
+                          {filteredUsers.map((u, idx) => (
+                            <tr key={u.email || idx} className="hover:bg-slate-50/50">
                               <td className="p-3 font-bold text-slate-800">{u.email}</td>
                               <td className="p-3 text-slate-700">{u.name}</td>
                               <td className="p-3">
@@ -2323,6 +2670,9 @@ export default function App() {
                               </td>
                             </tr>
                           ))}
+                          {filteredUsers.length === 0 && (
+                            <tr><td colSpan={4} className="p-5 text-center text-slate-400">ไม่พบผู้ใช้งานที่ตรงกับตัวกรอง</td></tr>
+                          )}
                         </tbody>
                       </table></div>
                     </div>
@@ -2352,9 +2702,17 @@ export default function App() {
                       <th className="p-3.5">รายละเอียด</th>
                       <th className="p-3.5 text-center">สถานะ</th>
                     </tr>
+                    <ColumnFilterRow
+                      columns={LOG_COLS}
+                      rows={activityLogs}
+                      filters={logColFilter.filters}
+                      onChange={logColFilter.setFilter}
+                      onClear={logColFilter.clearFilters}
+                      activeCount={logColFilter.activeCount}
+                    />
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
-                    {activityLogs.map((log, idx) => (
+                    {filteredActivityLogs.map((log, idx) => (
                       <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-3.5 pl-5 text-slate-400 font-mono whitespace-nowrap">{log.timestamp}</td>
                         <td className="p-3.5 font-bold text-slate-800">{log.user}</td>
@@ -2375,6 +2733,9 @@ export default function App() {
                         </td>
                       </tr>
                     ))}
+                    {filteredActivityLogs.length === 0 && (
+                      <tr><td colSpan={5} className="p-6 text-center text-slate-400">ไม่พบประวัติการทำงานที่ตรงกับตัวกรอง</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -2594,6 +2955,14 @@ export default function App() {
         />
       )}
 
+      <MasterExcelModal
+        open={isExcelImportOpen}
+        onClose={() => setIsExcelImportOpen(false)}
+        api={api}
+        showToast={showToast}
+        onImported={fetchAllData}
+      />
+
       {/* ========================================================================= */}
       {/* MODAL: RENEW (ต่ออายุกรมธรรม์)                                              */}
       {/* ========================================================================= */}
@@ -2654,6 +3023,11 @@ export default function App() {
                 <span className="text-[11px] bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full font-bold">
                   {templateEditorMode === 'simple' ? 'โหมดแก้ไขแบบง่าย (No HTML)' : 'โหมดโค้ด HTML ขั้นสูง'}
                 </span>
+                {templateEditorMode === 'simple' && simpleTemplate.layout === 'aia' && (
+                  <span className="text-[11px] bg-red-50 text-red-700 border border-red-200 px-2.5 py-0.5 rounded-full font-bold">
+                    ธีม AIA (คงโลโก้และโครงสร้างอัตโนมัติ)
+                  </span>
+                )}
               </div>
               <button onClick={() => setIsTemplateModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
             </div>
@@ -2703,7 +3077,7 @@ export default function App() {
               <div className="flex items-center gap-1.5 bg-slate-200/70 p-1 rounded-xl">
                 <button
                   type="button"
-                  onClick={() => templateEditorMode !== 'simple' && openSimpleEditor(templateForm.htmlContent)}
+                  onClick={() => templateEditorMode !== 'simple' && openSimpleEditor(templateForm.htmlContent, { interactive: true })}
                   className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                     templateEditorMode === 'simple'
                       ? 'bg-white text-rose-600 shadow-xs'
@@ -2772,6 +3146,7 @@ export default function App() {
                       {/* Color Palette */}
                       <div className="flex items-center gap-1 bg-white border border-slate-200 p-1.5 rounded-xl">
                         {[
+                          { color: '#D31145', label: 'แดง AIA' },
                           { color: '#2563eb', label: 'น้ำเงิน' },
                           { color: '#059669', label: 'เขียว' },
                           { color: '#d97706', label: 'ส้ม' },
@@ -2868,8 +3243,8 @@ export default function App() {
                   </div>
 
                   {/* 5. Footer */}
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
+                  <div className="space-y-2">
+                    <label className="block font-semibold text-slate-700">
                       5. ข้อความปิดท้าย / ลายเซ็นต์
                     </label>
                     <input
@@ -2879,47 +3254,31 @@ export default function App() {
                       placeholder="เช่น AutoMail Insurance Automation System • ติดต่อฝ่ายบริการลูกค้า"
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500 text-slate-600"
                     />
+                    {simpleTemplate.layout === 'aia' && (
+                      <input
+                        type="text"
+                        value={simpleTemplate.footerSub || ''}
+                        onChange={(e) => handleSimpleChange('footerSub', e.target.value)}
+                        placeholder="ข้อความรองท้ายอีเมล (ธีม AIA)"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500 text-slate-500 text-[11px]"
+                      />
+                    )}
                   </div>
 
                   {/* Placeholders Toolbar */}
                   <div className="pt-2 border-t border-slate-200 flex items-center gap-1.5 flex-wrap">
                     <span className="font-semibold text-slate-500 text-[11px]">แทรกตัวแปรลงในข้อความ:</span>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{customerName}}')}
-                      className="px-2 py-0.5 bg-white border border-slate-300 rounded-md text-[11px] font-mono hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                    >
-                      + {'{{customerName}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{bookingNo}}')}
-                      className="px-2 py-0.5 bg-white border border-slate-300 rounded-md text-[11px] font-mono hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                    >
-                      + {'{{bookingNo}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{policyExpiry}}')}
-                      className="px-2 py-0.5 bg-white border border-slate-300 rounded-md text-[11px] font-mono hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                    >
-                      + {'{{policyExpiry}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{driveLinks}}')}
-                      className="px-2 py-0.5 bg-white border border-slate-300 rounded-md text-[11px] font-mono hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                    >
-                      + {'{{driveLinks}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{daysRemaining}}')}
-                      title="จำนวนวันที่เหลือก่อนกรมธรรม์หมดอายุ ณ วันที่ส่ง"
-                      className="px-2 py-0.5 bg-white border border-slate-300 rounded-md text-[11px] font-mono hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                    >
-                      + {'{{daysRemaining}}'}
-                    </button>
+                    {TEMPLATE_PLACEHOLDERS.map(p => (
+                      <button
+                        key={p.token}
+                        type="button"
+                        title={p.title}
+                        onClick={() => insertPlaceholder(p.token)}
+                        className="px-2 py-0.5 bg-white border border-slate-300 rounded-md text-[11px] font-mono hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                      >
+                        + {p.token}
+                      </button>
+                    ))}
                   </div>
                 </div>
               ) : (
@@ -2937,42 +3296,17 @@ export default function App() {
                   />
                   <div className="pt-2 flex items-center gap-1.5 flex-wrap">
                     <span className="text-[10px] text-slate-400 font-mono">แทรกตัวแปร:</span>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{customerName}}')}
-                      className="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px] font-mono hover:bg-rose-600 hover:text-white cursor-pointer"
-                    >
-                      + {'{{customerName}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{bookingNo}}')}
-                      className="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px] font-mono hover:bg-rose-600 hover:text-white cursor-pointer"
-                    >
-                      + {'{{bookingNo}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{policyExpiry}}')}
-                      className="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px] font-mono hover:bg-rose-600 hover:text-white cursor-pointer"
-                    >
-                      + {'{{policyExpiry}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{driveLinks}}')}
-                      className="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px] font-mono hover:bg-rose-600 hover:text-white cursor-pointer"
-                    >
-                      + {'{{driveLinks}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertPlaceholder('{{daysRemaining}}')}
-                      title="จำนวนวันที่เหลือก่อนกรมธรรม์หมดอายุ ณ วันที่ส่ง"
-                      className="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px] font-mono hover:bg-rose-600 hover:text-white cursor-pointer"
-                    >
-                      + {'{{daysRemaining}}'}
-                    </button>
+                    {TEMPLATE_PLACEHOLDERS.map(p => (
+                      <button
+                        key={p.token}
+                        type="button"
+                        title={p.title}
+                        onClick={() => insertPlaceholder(p.token)}
+                        className="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px] font-mono hover:bg-rose-600 hover:text-white cursor-pointer"
+                      >
+                        + {p.token}
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
@@ -2995,8 +3329,13 @@ export default function App() {
                       .replace(/{{customerName}}/g, 'คุณสมชาย เจริญสุข')
                       .replace(/{{insuranceName}}/g, config.system?.insurance_name || 'บริษัทประกัน')
                       .replace(/{{bookingNo}}/g, 'BK-2026-001')
+                      .replace(/{{policyNo}}/g, 'POL-2026-8899')
+                      .replace(/{{insuranceType}}/g, 'ประกันสุขภาพกลุ่ม')
                       .replace(/{{policyExpiry}}/g, '31/12/2026')
                       .replace(/{{daysRemaining}}/g, '172')
+                      .replace(/{{roundLabel}}/g, 'รอบ 1 (6 เดือน)')
+                      .replace(/{{monthsAhead}}/g, '6')
+                      .replace(/{{referenceId}}/g, 'REF-2026-001')
                       .replace(/{{driveLinks}}/g, (config.driveLinks.map(d => d.name).join(', ') || 'แบบฟอร์ม.pdf') + ' (แนบเป็นไฟล์)')
                   }}
                 />
