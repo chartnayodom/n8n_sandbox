@@ -16,6 +16,15 @@ import {
   filterRowsByColumns,
   collectColumnOptions
 } from './tableFilter.js';
+import {
+  SENT_CATEGORIES,
+  SENT_CATEGORY_LABELS,
+  sentCategoryLabel,
+  classifySentEmail,
+  isSentFailed,
+  getSentEmails,
+  countSentEmails
+} from './sentEmails.js';
 
 // ==========================================
 // Issue #1: toIsoDate, bangkokTodayIso, diffIsoDays, classifyCallQueue
@@ -318,5 +327,79 @@ const typeOpts = collectColumnOptions(sampleRows, { key: 'type' });
 assert.equal(typeOpts.length, 2);
 assert.ok(typeOpts.includes('ประกันสุขภาพกลุ่ม'));
 assert.ok(typeOpts.includes('ประกันชีวิตกลุ่ม'));
+
+// ==========================================
+// Issue #4: sentEmails.js (classifySentEmail, getSentEmails, countSentEmails)
+// ==========================================
+assert.equal(sentCategoryLabel(SENT_CATEGORIES.REMINDER), SENT_CATEGORY_LABELS.REMINDER);
+assert.equal(sentCategoryLabel(SENT_CATEGORIES.BROADCAST), 'Broadcast');
+assert.equal(sentCategoryLabel(SENT_CATEGORIES.FORWARD), 'ส่งต่อบริษัทประกัน');
+assert.equal(sentCategoryLabel('UNKNOWN'), SENT_CATEGORY_LABELS.OTHER);
+
+// R1/R2 reminders (Sent & Failed, Thai & R1/R2 prefix)
+assert.equal(classifySentEmail({ mailRound: 'ครั้งที่ 1 (90 วัน)', status: 'Sent' }), 'REMINDER');
+assert.equal(classifySentEmail({ mailRound: 'ครั้งที่ 2 (30 วัน)', status: 'Failed' }), 'REMINDER');
+assert.equal(classifySentEmail({ mailRound: 'ครั้งที่1', status: 'Sent' }), 'REMINDER');
+assert.equal(classifySentEmail({ mailRound: 'R1', status: 'Sent' }), 'REMINDER');
+assert.equal(classifySentEmail({ mailRound: 'r2 (แจ้งเตือน)', status: 'Failed' }), 'REMINDER');
+
+// Broadcast (case-insensitive, Sent & Failed)
+assert.equal(classifySentEmail({ mailRound: 'BROADCAST', status: 'Sent' }), 'BROADCAST');
+assert.equal(classifySentEmail({ mailRound: ' broadcast ', status: 'Failed' }), 'BROADCAST');
+
+// Forward to insurer (auto & re-forward, Forwarded / Sent / Failed)
+assert.equal(classifySentEmail({ mailRound: 'ส่งต่อบริษัทประกัน (อัตโนมัติ)', status: 'Forwarded' }), 'FORWARD');
+assert.equal(classifySentEmail({ mailRound: 'ส่งต่อบริษัทประกัน (Re-forward)', status: 'Sent' }), 'FORWARD');
+assert.equal(classifySentEmail({ mailRound: 'ส่งต่อบริษัทประกัน (อัตโนมัติ)', status: 'Failed' }), 'FORWARD');
+
+// Other outbound (non-inbound with Sent / Forwarded)
+assert.equal(classifySentEmail({ mailRound: '', status: 'Sent' }), 'OTHER');
+assert.equal(classifySentEmail({ mailRound: 'แจ้งพิเศษ', status: 'Forwarded' }), 'OTHER');
+
+// Inbound / Needs Review / Manually Forwarded / Pending must be excluded (null)
+assert.equal(classifySentEmail({ mailRound: 'Needs Review (อีเมลขาเข้า)', status: 'Needs Review' }), null);
+assert.equal(classifySentEmail({ mailRound: 'Needs Review (อีเมลขาเข้า)', status: 'Manually Forwarded' }), null);
+assert.equal(classifySentEmail({ mailRound: 'Needs Review (อีเมลขาเข้า)', status: 'Closed' }), null);
+assert.equal(classifySentEmail({ mailRound: 'อีเมลขาเข้า (ยังไม่ได้ส่งต่อ)', status: 'Pending' }), null);
+assert.equal(classifySentEmail({ mailRound: 'อีเมลขาเข้า (ส่งต่อแล้ว)', status: 'Forwarded' }), null);
+assert.equal(classifySentEmail({ mailRound: '', status: 'Pending' }), null);
+assert.equal(classifySentEmail({ mailRound: '', status: 'Failed' }), null);
+assert.equal(classifySentEmail(null), null);
+assert.equal(classifySentEmail({}), null);
+
+// isSentFailed
+assert.equal(isSentFailed({ status: 'Failed' }), true);
+assert.equal(isSentFailed({ status: ' Failed ' }), true);
+assert.equal(isSentFailed({ status: 'Sent' }), false);
+assert.equal(isSentFailed({}), false);
+
+// getSentEmails: filters, attaches _sentCategory, newest-first (reversed), does not mutate input
+const rawLogs = [
+  { id: 'LOG-1', mailRound: 'ครั้งที่ 1 (90 วัน)', status: 'Sent' },
+  { id: 'LOG-2', mailRound: 'Needs Review (อีเมลขาเข้า)', status: 'Needs Review' },
+  { id: 'LOG-3', mailRound: 'Needs Review (อีเมลขาเข้า)', status: 'Manually Forwarded' },
+  { id: 'LOG-4', mailRound: 'ส่งต่อบริษัทประกัน (Re-forward)', status: 'Sent' },
+  { id: 'LOG-5', mailRound: 'BROADCAST', status: 'Failed' },
+  { id: 'LOG-6', mailRound: 'ส่งต่อบริษัทประกัน (อัตโนมัติ)', status: 'Failed' },
+  { id: 'LOG-7', mailRound: 'อีเมลขาเข้า (ยังไม่ได้ส่งต่อ)', status: 'Pending' },
+  { id: 'LOG-8', mailRound: '', status: 'Sent' },
+  { id: 'LOG-9', mailRound: 'R2', status: 'Failed' }
+];
+const rawSnapshot = rawLogs.map(r => r.id);
+const sent = getSentEmails(rawLogs);
+assert.deepEqual(rawLogs.map(r => r.id), rawSnapshot, 'getSentEmails must not mutate input');
+assert.deepEqual(sent.map(r => r.id), ['LOG-9', 'LOG-8', 'LOG-6', 'LOG-5', 'LOG-4', 'LOG-1']);
+assert.deepEqual(sent.map(r => r._sentCategory), ['REMINDER', 'OTHER', 'FORWARD', 'BROADCAST', 'FORWARD', 'REMINDER']);
+assert.deepEqual(getSentEmails(null), []);
+
+// countSentEmails
+assert.deepEqual(countSentEmails(sent), {
+  ALL: 6,
+  REMINDER: 2,
+  BROADCAST: 1,
+  FORWARD: 2,
+  FAILED: 3
+});
+assert.deepEqual(countSentEmails([]), { ALL: 0, REMINDER: 0, BROADCAST: 0, FORWARD: 0, FAILED: 0 });
 
 console.log('ALL CLIENT LIB CHECKS PASSED');

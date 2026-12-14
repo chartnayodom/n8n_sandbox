@@ -10,6 +10,8 @@ import ForwardRoutes from './components/ForwardRoutes';
 import ColumnFilterRow, { useColumnFilters } from './components/ColumnFilterRow';
 import MasterExcelModal from './components/MasterExcelModal';
 import OurCustomers from './pages/OurCustomers';
+import SentEmails from './pages/SentEmails';
+import { getSentEmails } from './lib/sentEmails';
 
 const INSURANCE_TYPES = ['ประกันสุขภาพกลุ่ม', 'ประกันชีวิตกลุ่ม', 'ประกันอุบัติเหตุกลุ่ม'];
 // ต้องตรงกับ CUSTOMER_STATUSES ฝั่ง server ตามลำดับ (contract 2026-12-01 §4) ; 'ไม่ทำสัญญา' หยุดอีเมลแจ้งเตือนทุกรอบ
@@ -60,6 +62,7 @@ const isInbound = item => String(item.mailRound || '').includes('ขาเข้
 const ICON = {
   dashboard: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
   inbox: 'M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z',
+  sent: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
   'needs-review': 'M12 3l9.5 17h-19zM12 10v4M12 17.5v.01',
   'master-data': 'M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   'our-customers': 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5',
@@ -993,6 +996,7 @@ export default function App() {
   );
 
   const allNeedsReviewEmails = useMemo(() => emails.filter(isNeedsReview), [emails]);
+  const sentEmails = useMemo(() => getSentEmails(emails), [emails]);
 
   const filteredEmails = useMemo(() => {
     const base = emails.filter(item => {
@@ -1534,6 +1538,7 @@ export default function App() {
             {[
               { key: 'dashboard', label: 'หน้าแรก (Dashboard)' },
               { key: 'inbox', label: 'รายการอีเมล (Inbox)', count: emails.length },
+              { key: 'sent', label: 'อีเมลที่ส่งไป (Sent)', count: sentEmails.length },
               { key: 'needs-review', label: 'Needs Review', count: allNeedsReviewEmails.length, hot: true },
               { key: 'master-data', label: 'Master Data (ลูกค้า)' },
               { key: 'our-customers', label: 'Our Customers (ลูกค้าของฉัน)' },
@@ -1830,6 +1835,23 @@ export default function App() {
 
               {mailbox(filteredEmails, 'ไม่มีอีเมลในตัวกรองนี้')}
             </div>
+          )}
+
+          {currentTab === 'sent' && (
+            <SentEmails
+              sentEmails={sentEmails}
+              searchQuery={searchQuery}
+              canEdit={canEdit}
+              api={api}
+              mailDoc={mailDoc}
+              REMOTE_IMG={REMOTE_IMG}
+              MAIL_BODY_LIMIT={MAIL_BODY_LIMIT}
+              statusBadge={statusBadge}
+              attachmentUrl={attachmentUrl}
+              onPreviewFile={setPreviewFile}
+              onReForward={handleReForward}
+              reforwarding={reforwarding}
+            />
           )}
 
           {/* ========================================================================= */}

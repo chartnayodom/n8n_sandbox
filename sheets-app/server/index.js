@@ -36,7 +36,7 @@ const {
   getDashboardSummary,
   getActivityLogs
 } = require('./googleSheets');
-const { openMailAttachment } = require('./mailbox');
+const { openMailAttachment, fetchMailBody } = require('./mailbox');
 const { EXPORT_COLUMNS, buildMasterWorkbook, parseMasterExcel } = require('./masterExcel');
 
 const app = express();
@@ -322,11 +322,20 @@ app.post('/api/emails/re-forward', async (req, res) => {
 });
 
 // เนื้อหาอีเมลสำหรับหน้าอ่านอีเมล (HTML จากผู้ส่งภายนอก หน้าเว็บแสดงใน iframe sandbox เท่านั้น)
+// อ่านจาก Email_Logs!K ก่อน ถ้าว่างและมี Message_ID ให้ fallback ดึงจาก IMAP (All Mail)
 app.get('/api/emails/:id/body', async (req, res) => {
   try {
     const log = (await getEmailLogs()).find(l => l.id === req.params.id);
     if (!log) return res.status(404).json({ error: `ไม่พบรายการ ${req.params.id}` });
-    res.json({ html: await getEmailBody(log._rowIndex) });
+    const sheetHtml = await getEmailBody(log._rowIndex);
+    if (sheetHtml) return res.json({ html: sheetHtml, source: 'sheet' });
+    if (!log.messageId) return res.json({ html: '', source: 'none' });
+    try {
+      const mail = await fetchMailBody(log.messageId);
+      return res.json({ html: mail.html || '', source: mail.html ? 'imap' : 'none' });
+    } catch (imapErr) {
+      return res.json({ html: '', source: 'none', note: imapErr.message });
+    }
   } catch (err) {
     console.error('Error fetching email body:', err.message);
     res.status(500).json({ error: err.message });
