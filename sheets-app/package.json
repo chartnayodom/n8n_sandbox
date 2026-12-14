@@ -4,6 +4,7 @@
   "private": true,
   "description": "Google Sheets Manager Fullstack App",
   "scripts": {
+    "dev": "node dev.js",
     "server": "npm --prefix server start",
     "client": "npm --prefix client run dev"
   }

@@ -35,6 +35,39 @@ function attachmentParts(node, out = []) {
   return out;
 }
 
+// หาส่วนเนื้อหาของอีเมล (text/html ก่อน, fallback text/plain) ข้ามไฟล์แนบ
+const MAX_BODY_BYTES = 512 * 1024;
+const escapeHtml = s => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+function decodeBodyBuffer(buf, charset) {
+  try {
+    return new TextDecoder(charset || 'utf-8').decode(buf);
+  } catch {
+    return new TextDecoder('utf-8').decode(buf);
+  }
+}
+
+function findBodyPart(node) {
+  let html = null;
+  let plain = null;
+  const walk = n => {
+    if (!n || (n.disposition || '').toLowerCase() === 'attachment') return;
+    if (n.childNodes && n.childNodes.length) {
+      for (const child of n.childNodes) {
+        walk(child);
+        if (html) return;
+      }
+      return;
+    }
+    const mimeType = (n.type || '').toLowerCase();
+    const info = { part: n.part || '1', mimeType, charset: n.parameters?.charset || 'utf-8' };
+    if (mimeType === 'text/html' && !html) html = info;
+    else if (mimeType === 'text/plain' && !plain) plain = info;
+  };
+  walk(node);
+  return html || plain;
+}
+
 // เปิดอีเมลตาม Message-ID: คืน uid, รายการไฟล์แนบ และ close() ที่ต้องเรียกเมื่อใช้เสร็จ
 async function openMessage(messageId) {
   const id = String(messageId || '').replace(/[<>]/g, '').trim();
@@ -58,7 +91,7 @@ async function openMessage(messageId) {
     const uid = String(uids[uids.length - 1]);
 
     const msg = await client.fetchOne(uid, { bodyStructure: true }, { uid: true });
-    return { client, uid, parts: attachmentParts(msg && msg.bodyStructure), close };
+    return { client, uid, bodyStructure: msg && msg.bodyStructure, parts: attachmentParts(msg && msg.bodyStructure), close };
   } catch (err) {
     await close();
     throw err;
@@ -105,4 +138,32 @@ async function fetchMailAttachments(messageId, metas) {
   }
 }
 
-module.exports = { openMailAttachment, fetchMailAttachments, attachmentParts };
+// ดึงเนื้อหาอีเมล (HTML หรือ plain text) จากกล่องจดหมายด้วย Message-ID (fallback เมื่อ Email_Logs!K ว่าง)
+async function fetchMailBody(messageId) {
+  const m = await openMessage(messageId);
+  try {
+    const target = findBodyPart(m.bodyStructure);
+    if (!target) return { html: '', mimeType: '' };
+    const { content } = await m.client.download(m.uid, target.part, { uid: true });
+    if (!content) return { html: '', mimeType: target.mimeType };
+    const chunks = [];
+    let total = 0;
+    for await (const c of content) {
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      if (total + buf.length >= MAX_BODY_BYTES) {
+        chunks.push(buf.subarray(0, MAX_BODY_BYTES - total));
+        content.destroy?.();
+        break;
+      }
+      chunks.push(buf);
+      total += buf.length;
+    }
+    const text = decodeBodyBuffer(Buffer.concat(chunks), target.charset);
+    const html = target.mimeType === 'text/plain' ? `<pre>${escapeHtml(text)}</pre>` : text;
+    return { html, mimeType: target.mimeType };
+  } finally {
+    await m.close();
+  }
+}
+
+module.exports = { openMailAttachment, fetchMailAttachments, attachmentParts, findBodyPart, fetchMailBody };
