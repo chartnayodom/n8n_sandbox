@@ -18,6 +18,10 @@
         "values": {
           "string": [
             {
+              "name": "spreadsheet_id",
+              "value": "1BfyUzmfZEEmS5EbycD866DFy7GPFVnvcNjHcvb4sC0s"
+            },
+            {
               "name": "sender_email",
               "value": "baipor_insurance@hotmail.com"
             },
@@ -54,14 +58,12 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
-          "value": "Master_Data",
+          "value": "={{ $('Global Config').first().json.sheet_name }}",
           "mode": "name"
         },
         "filtersUI": {
@@ -158,14 +160,12 @@
         "operation": "update",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
-          "value": "Master_Data",
+          "value": "={{ $('Global Config').first().json.sheet_name }}",
           "mode": "name"
         },
         "columns": {
@@ -258,14 +258,12 @@
         "operation": "update",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
-          "value": "Master_Data",
+          "value": "={{ $('Global Config').first().json.sheet_name }}",
           "mode": "name"
         },
         "columns": {
@@ -422,10 +420,8 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -470,10 +466,8 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -623,10 +617,8 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -775,10 +767,8 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,

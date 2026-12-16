@@ -114,11 +114,13 @@ t2('16 window/expiry logic unchanged (no expiry / past / >R1 / Data_Status)', ()
   ]), ['4:R1', '5:R2', '6:R1']);
 });
 t2('17 update nodes match on ID and write only Mail_R* + ID', () => {
+  const gc = wo.nodes.find(n => n.name === 'Global Config').parameters.values.string;
+  assert.equal(gc.find(x => x.name === 'sheet_name')?.value, 'Master_Data');
   for (const name of ['4.3.T Record Success (Service Account)', '4.3.F Record Failure (Service Account)']) {
     const p = wo.nodes.find(n => n.name === name).parameters;
     assert.deepEqual(p.columns.matchingColumns, ['ID']);
     assert.deepEqual(Object.keys(p.columns.value).sort(), ['ID', 'Mail_R1_Date', 'Mail_R1_Status', 'Mail_R2_Date', 'Mail_R2_Status']);
-    assert.equal(p.sheetName.value, 'Master_Data');
+    assert.equal(p.sheetName.value, "={{ $('Global Config').first().json.sheet_name }}");
   }
 });
 console.log('--- A2 ---\n' + results2.join('\n'));

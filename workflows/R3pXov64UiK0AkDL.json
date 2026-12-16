@@ -28,6 +28,18 @@
         "assignments": {
           "assignments": [
             {
+              "id": "a1b2c3d4-0001-4a5b-8c9d-111111111111",
+              "name": "spreadsheet_id",
+              "value": "1BfyUzmfZEEmS5EbycD866DFy7GPFVnvcNjHcvb4sC0s",
+              "type": "string"
+            },
+            {
+              "id": "a1b2c3d4-0003-4a5b-8c9d-333333333333",
+              "name": "sheet_name",
+              "value": "Master_Data",
+              "type": "string"
+            },
+            {
               "id": "bd44dfa5-5f72-4038-bc15-5c72c3e6fe73",
               "name": "sender_email",
               "value": "baipor_insurance@hotmail.com",
@@ -64,10 +76,8 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -98,14 +108,12 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
-          "value": "Master_Data",
+          "value": "={{ $('Global Config').first().json.sheet_name }}",
           "mode": "name"
         },
         "options": {}
@@ -132,10 +140,8 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -337,10 +343,8 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -512,10 +516,8 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -687,10 +689,8 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Global Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -937,6 +937,18 @@
         "assignments": {
           "assignments": [
             {
+              "id": "a1b2c3d4-0002-4a5b-8c9d-222222222222",
+              "name": "spreadsheet_id",
+              "value": "1BfyUzmfZEEmS5EbycD866DFy7GPFVnvcNjHcvb4sC0s",
+              "type": "string"
+            },
+            {
+              "id": "a1b2c3d4-0004-4a5b-8c9d-444444444444",
+              "name": "sheet_name",
+              "value": "Master_Data",
+              "type": "string"
+            },
+            {
               "id": "da8a5edf-e420-47fc-a7b5-f8d778eb7001",
               "name": "sender_email",
               "value": "baipor_insurance@hotmail.com",
@@ -973,10 +985,8 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Re-forward Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -1007,10 +1017,8 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Re-forward Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -1081,10 +1089,8 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Re-forward Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -1115,14 +1121,12 @@
         "authentication": "serviceAccount",
         "documentId": {
           "__rl": true,
-          "value": "1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4",
-          "mode": "list",
-          "cachedResultName": "Integrate Data",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1gzs8UebJ6S8AeRv0Np_NLmGVOKtg7N8Oj6LYPlbWZS4/edit?usp=drivesdk"
+          "value": "={{ $('Re-forward Config').first().json.spreadsheet_id }}",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
-          "value": "Master_Data",
+          "value": "={{ $('Re-forward Config').first().json.sheet_name }}",
           "mode": "name"
         },
         "options": {}
